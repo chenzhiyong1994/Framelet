@@ -12,7 +12,7 @@ internal sealed class DrawForm : Form
     private readonly Label zoomLabel;
     private readonly ToolTip tooltip;
     public Bitmap EditedImage => document.Image;
-    public bool HasChanges => document.CanUndo;
+    public bool HasChanges => document.HasEdits;
 
     public DrawForm(Bitmap image)
     {

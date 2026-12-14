@@ -4,22 +4,23 @@ using System.Text;
 
 namespace Framelet;
 
-public enum AnnotationTool { Select, Pen, Line, Arrow, Rectangle, Ellipse, Text, Highlight, Mosaic, Number }
+public enum AnnotationTool { Select, Pen, Line, Arrow, Rectangle, Ellipse, Text, Highlight, Mosaic, Number, Redact }
 
 /// <summary>An owned image and revision history. UI coordinates never enter this model.</summary>
-public sealed class EditorDocument : IDisposable
+public sealed partial class EditorDocument : IDisposable
 {
-    private sealed record Revision(Bitmap Bitmap, long Id);
+    private sealed record Revision(Bitmap Source, Mark[] Marks, long Id);
+    private Revision current;
     private readonly List<Revision> undo = [];
     private readonly List<Revision> redo = [];
-    private long revision;
     private long nextRevision;
     private long savedRevision;
     private bool disposed;
 
     public Bitmap Image { get; private set; }
     public string? FilePath { get; private set; }
-    public bool IsDirty => revision != savedRevision;
+    public bool IsDirty => current.Id != savedRevision;
+    internal bool HasEdits => current.Id != 0;
     public bool CanUndo => undo.Count > 0;
     public bool CanRedo => redo.Count > 0;
     public event EventHandler? Changed;
@@ -28,6 +29,7 @@ public sealed class EditorDocument : IDisposable
     {
         ArgumentNullException.ThrowIfNull(image);
         Image = Copy(image);
+        current = new Revision(Image, [], 0);
         FilePath = filePath;
         savedRevision = filePath is null ? -1 : 0;
     }
@@ -77,7 +79,7 @@ public sealed class EditorDocument : IDisposable
         spacing = Math.Clamp(spacing, 0, 1000);
         long totalLength = images.Sum(x => vertically ? (long)x.Height : x.Width) + (long)(images.Count - 1) * spacing;
         int crossLength = images.Max(x => vertically ? x.Width : x.Height);
-        if (totalLength > 50000 || totalLength * crossLength > 80_000_000) throw new ArgumentException("合并后图像过大，请减少图像数量或先缩小尺寸。");
+        if (totalLength > 64000 || totalLength * crossLength > 80_000_000) throw new ArgumentException("合并后图像过大，请减少图像数量或先缩小尺寸。");
         int width = vertically ? crossLength : (int)totalLength, height = vertically ? (int)totalLength : crossLength;
         var result = new Bitmap(width, height);
         using var graphics = Graphics.FromImage(result);
@@ -177,24 +179,47 @@ public sealed class EditorDocument : IDisposable
         });
     }
 
+    internal void Redact(Rectangle area)
+    {
+        area.Intersect(new Rectangle(Point.Empty, Image.Size));
+        if (area.Width < 1 || area.Height < 1) return;
+        // Cover the composited pixels themselves. No removable object can reveal underlying
+        // content in a copied or exported image. Undo is local to this editing session.
+        Edit(bitmap =>
+        {
+            using var g = Graphics.FromImage(bitmap);
+            g.CompositingMode = CompositingMode.SourceCopy;
+            g.FillRectangle(Brushes.Black, area);
+        });
+    }
+
     public void Annotate(AnnotationTool tool, PointF start, PointF end, Color color, float width,
         string? text = null, IReadOnlyList<PointF>? points = null, int number = 1, float fontSize = 24)
     {
         if (tool == AnnotationTool.Select) return;
+        if (tool == AnnotationTool.Redact)
+        {
+            Redact(CoveredPixels(start, end));
+            return;
+        }
         if (tool == AnnotationTool.Mosaic)
         {
             Mosaic(Rectangle.Round(Normalized(start, end)), Math.Max(4, (int)width * 4));
             return;
         }
-        Edit(bitmap =>
-        {
-            using var g = Graphics.FromImage(bitmap);
-            RenderAnnotation(g, tool, start, end, color, width, text, points, number, fontSize);
-        });
+        var mark = new Mark(tool, start, end, color, width, text, points?.ToArray(), number, fontSize);
+        CommitMarks([..current.Marks, mark]);
     }
 
     public static RectangleF Normalized(PointF start, PointF end) =>
         RectangleF.FromLTRB(Math.Min(start.X, end.X), Math.Min(start.Y, end.Y), Math.Max(start.X, end.X), Math.Max(start.Y, end.Y));
+
+    private static Rectangle CoveredPixels(PointF start, PointF end)
+    {
+        var area = Normalized(start, end);
+        return Rectangle.FromLTRB((int)Math.Floor(area.Left), (int)Math.Floor(area.Top),
+            (int)Math.Ceiling(area.Right), (int)Math.Ceiling(area.Bottom));
+    }
 
     public static void RenderAnnotation(Graphics g, AnnotationTool tool, PointF start, PointF end, Color color,
         float width, string? text = null, IReadOnlyList<PointF>? points = null, int number = 1, float fontSize = 24)
@@ -206,6 +231,9 @@ public sealed class EditorDocument : IDisposable
         var bounds = Normalized(start, end);
         switch (tool)
         {
+            case AnnotationTool.Redact:
+                g.FillRectangle(Brushes.Black, CoveredPixels(start, end));
+                break;
             case AnnotationTool.Pen:
                 if (points?.Count > 1) g.DrawLines(pen, points.ToArray());
                 else g.FillEllipse(brush, start.X - width / 2, start.Y - width / 2, width, width);
@@ -256,20 +284,12 @@ public sealed class EditorDocument : IDisposable
 
     public void Undo()
     {
-        if (!CanUndo) return;
-        redo.Add(new Revision(Image, revision));
-        var previous = undo[^1]; undo.RemoveAt(undo.Count - 1);
-        Image = previous.Bitmap; revision = previous.Id;
-        Changed?.Invoke(this, EventArgs.Empty);
+        Navigate(undo, redo);
     }
 
     public void Redo()
     {
-        if (!CanRedo) return;
-        undo.Add(new Revision(Image, revision));
-        var next = redo[^1]; redo.RemoveAt(redo.Count - 1);
-        Image = next.Bitmap; revision = next.Id;
-        Changed?.Invoke(this, EventArgs.Empty);
+        Navigate(redo, undo);
     }
 
     public void Save(string path)
@@ -278,7 +298,43 @@ public sealed class EditorDocument : IDisposable
     public void Export(string path)
         => WriteFile(path, false);
 
-    private void WriteFile(string path, bool markSaved)
+    internal void ExportPagedPdf(string path, int pageHeight)
+    {
+        if (pageHeight < 1 || !Path.GetExtension(path).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("请指定 PDF 文件和有效分页高度。");
+        WriteFile(path, false, pageHeight);
+    }
+
+    internal int ExportPngSlices(string folder, int sliceHeight)
+    {
+        if (sliceHeight < 1) throw new ArgumentOutOfRangeException(nameof(sliceHeight));
+        string target = Path.GetFullPath(folder);
+        if (Directory.Exists(target) || File.Exists(target)) throw new IOException("目标已存在，请选择新目录。");
+        string staging = Path.Combine(Path.GetDirectoryName(target)!, ".framelet-" + Guid.NewGuid().ToString("N"));
+        var created = new List<string>();
+        Directory.CreateDirectory(staging);
+        try
+        {
+            for (int y = 0; y < Image.Height; y += sliceHeight)
+            {
+                using var slice = Image.Clone(new Rectangle(0, y, Image.Width, Math.Min(sliceHeight, Image.Height - y)), PixelFormat.Format32bppArgb);
+                var path = Path.Combine(staging, $"{created.Count + 1:D4}.png");
+                using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+                created.Add(path);
+                slice.Save(stream, ImageFormat.Png);
+            }
+            Directory.Move(staging, target);
+            return created.Count;
+        }
+        catch
+        {
+            foreach (var path in created) File.Delete(path);
+            Directory.Delete(staging);
+            throw;
+        }
+    }
+
+    private void WriteFile(string path, bool markSaved, int? pageHeight = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         string extension = Path.GetExtension(path).ToLowerInvariant();
@@ -292,7 +348,7 @@ public sealed class EditorDocument : IDisposable
         string temporary = Path.Combine(Path.GetDirectoryName(fullPath)!, "." + Path.GetFileName(path) + "." + Guid.NewGuid().ToString("N") + ".tmp");
         try
         {
-            if (extension == ".pdf") WritePdf(Image, temporary);
+            if (extension == ".pdf") WritePdf(Image, temporary, Math.Min(pageHeight ?? Image.Height, Image.Height));
             else if (format == ImageFormat.Jpeg)
             {
                 using var flattened = Flatten(Image);
@@ -307,7 +363,7 @@ public sealed class EditorDocument : IDisposable
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
         if (markSaved)
         {
-            FilePath = fullPath; savedRevision = revision;
+            FilePath = fullPath; savedRevision = current.Id;
             Changed?.Invoke(this, EventArgs.Empty);
         }
     }
@@ -327,24 +383,8 @@ public sealed class EditorDocument : IDisposable
 
     private static void ValidateExpansion(long width, long height)
     {
-        if (width < 1 || height < 1 || width > 50000 || height > 50000 || width * height > 80_000_000)
-            throw new ArgumentException("处理后图像过大：边长不能超过 50,000 像素，总像素不能超过 8000 万。请缩小图像或减少标题文字。");
-    }
-
-    private void Commit(Bitmap next)
-    {
-        ObjectDisposedException.ThrowIf(disposed, this);
-        undo.Add(new Revision(Image, revision));
-        foreach (var item in redo) item.Bitmap.Dispose();
-        redo.Clear();
-        Image = next; revision = ++nextRevision;
-        long historyBytes = undo.Sum(x => (long)x.Bitmap.Width * x.Bitmap.Height * 4);
-        while (undo.Count > 1 && (undo.Count > 30 || historyBytes > 256L * 1024 * 1024))
-        {
-            historyBytes -= (long)undo[0].Bitmap.Width * undo[0].Bitmap.Height * 4;
-            undo[0].Bitmap.Dispose(); undo.RemoveAt(0);
-        }
-        Changed?.Invoke(this, EventArgs.Empty);
+        if (width < 1 || height < 1 || width > 64000 || height > 64000 || width * height > 80_000_000)
+            throw new ArgumentException("处理后图像过大，边长不能超过 64,000 像素，总像素不能超过 8000 万。请缩小图像或减少标题文字。");
     }
 
     private static Bitmap Flatten(Bitmap image)
@@ -355,40 +395,50 @@ public sealed class EditorDocument : IDisposable
         return result;
     }
 
-    private static void WritePdf(Bitmap image, string path)
+    private static void WritePdf(Bitmap image, string path, int pageHeight)
     {
-        using var flattened = Flatten(image);
-        using var jpeg = new MemoryStream();
-        flattened.Save(jpeg, ImageFormat.Jpeg);
-        byte[] pixels = jpeg.ToArray();
         using var output = File.Create(path);
         var offsets = new List<long> { 0 };
         void Write(string value) { byte[] bytes = Encoding.ASCII.GetBytes(value); output.Write(bytes); }
         void Object(int id, string value) { offsets.Add(output.Position); Write($"{id} 0 obj\n{value}\nendobj\n"); }
-        float scale = Math.Min(1, 14400f / Math.Max(image.Width, image.Height));
+        float scale = Math.Min(1, 14400f / Math.Max(image.Width, pageHeight));
         string w = (image.Width * .75f * scale).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
-        string h = (image.Height * .75f * scale).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
         Write("%PDF-1.4\n");
         Object(1, "<< /Type /Catalog /Pages 2 0 R >>");
-        Object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-        Object(3, $"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w} {h}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>");
-        offsets.Add(output.Position);
-        Write($"4 0 obj\n<< /Type /XObject /Subtype /Image /Width {image.Width} /Height {image.Height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length {pixels.Length} >>\nstream\n");
-        output.Write(pixels); Write("\nendstream\nendobj\n");
-        string content = $"q\n{w} 0 0 {h} 0 0 cm\n/Im0 Do\nQ\n";
-        Object(5, $"<< /Length {Encoding.ASCII.GetByteCount(content)} >>\nstream\n{content}endstream");
+        int count = (image.Height - 1) / pageHeight + 1;
+        string pages = string.Join(" ", Enumerable.Range(1, count).Select(i => $"{i * 3} 0 R"));
+        Object(2, $"<< /Type /Pages /Kids [{pages}] /Count {count} >>");
+        for (int i = 0; i < count; i++)
+        {
+            int page = 3 * (i + 1), y = i * pageHeight, height = Math.Min(pageHeight, image.Height - y);
+            string h = (height * .75f * scale).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+            using var flattened = new Bitmap(image.Width, height, PixelFormat.Format24bppRgb);
+            using (var g = Graphics.FromImage(flattened))
+            {
+                g.Clear(Color.White);
+                g.DrawImage(image, new Rectangle(0, 0, image.Width, height), new Rectangle(0, y, image.Width, height), GraphicsUnit.Pixel);
+            }
+            using var jpeg = new MemoryStream();
+            flattened.Save(jpeg, ImageFormat.Jpeg);
+            Object(page, $"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w} {h}] /Resources << /XObject << /Im0 {page + 1} 0 R >> >> /Contents {page + 2} 0 R >>");
+            offsets.Add(output.Position);
+            Write($"{page + 1} 0 obj\n<< /Type /XObject /Subtype /Image /Width {image.Width} /Height {height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length {jpeg.Length} >>\nstream\n");
+            jpeg.WriteTo(output); Write("\nendstream\nendobj\n");
+            string content = $"q\n{w} 0 0 {h} 0 0 cm\n/Im0 Do\nQ\n";
+            Object(page + 2, $"<< /Length {Encoding.ASCII.GetByteCount(content)} >>\nstream\n{content}endstream");
+        }
         long xref = output.Position;
-        Write("xref\n0 6\n0000000000 65535 f \n");
+        Write($"xref\n0 {offsets.Count}\n0000000000 65535 f \n");
         foreach (long offset in offsets.Skip(1)) Write(offset.ToString("D10") + " 00000 n \n");
-        Write($"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
+        Write($"trailer\n<< /Size {offsets.Count} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
     }
 
     public void Dispose()
     {
         if (disposed) return;
         disposed = true;
-        Image.Dispose();
-        foreach (var item in undo.Concat(redo)) item.Bitmap.Dispose();
+        if (Image != current.Source) Image.Dispose();
+        foreach (var bitmap in undo.Concat(redo).Append(current).Select(item => item.Source).Distinct()) bitmap.Dispose();
         undo.Clear(); redo.Clear();
     }
 }

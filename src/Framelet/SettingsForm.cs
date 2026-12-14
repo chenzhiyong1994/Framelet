@@ -9,11 +9,21 @@ internal sealed class SettingsForm : Form
     private readonly TextBox folder = new() { Width = 390 };
     private readonly ComboBox format = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 150 };
     private readonly ComboBox target = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230 };
+    private readonly CheckBox review = Check("松手后调整选区，再选择复制、标注或长截图");
+    private readonly CheckBox follow = Check("召回工具栏时跟随鼠标所在屏幕");
+    private readonly CheckBox remember = Check("仅在本次运行中保留最近 8 张截图（共 96 MiB，默认关闭）");
+    private readonly Dictionary<int, Keys> custom;
+    private readonly ComboBox theme = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 180 };
     private Image? brandMark;
 
     public SettingsForm(AppSettings settings, IReadOnlyList<string> conflicts)
     {
         this.settings = settings;
+        custom = new Dictionary<int, Keys>(settings.ShortcutOverrides);
+        AutoScaleDimensions = new SizeF(96, 96);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        AutoScroll = true;
+        AutoScrollMinSize = new Size(840, 568);
         BrandTheme.Apply(this);
         Text = BrandTheme.Name + " · 设置"; StartPosition = FormStartPosition.CenterScreen;
         FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false;
@@ -21,7 +31,7 @@ internal sealed class SettingsForm : Form
         ClientSize = new Size(840, 568);
         brandMark = BrandTheme.CreateMark(42);
         Controls.Add(new PictureBox { Image = brandMark, SizeMode = PictureBoxSizeMode.Zoom, Bounds = new Rectangle(22, 28, 42, 42) });
-        Controls.Add(new Label { Text = BrandTheme.Wordmark, Font = new Font("Segoe UI", 9F, FontStyle.Bold), ForeColor = BrandTheme.Accent, Bounds = new Rectangle(78, 20, 220, 23) });
+        Controls.Add(new Label { Text = BrandTheme.Wordmark, Font = new Font("Segoe UI", 9F, FontStyle.Bold), ForeColor = BrandTheme.AccentText, Bounds = new Rectangle(78, 20, 220, 23) });
         Controls.Add(new Label { Text = "按你的习惯，轻松捕捉", Font = new Font(Font.FontFamily, 19F, FontStyle.Bold), Bounds = new Rectangle(76, 43, 650, 40) });
         var navigation = new Panel { Bounds = new Rectangle(20, 102, 160, 394), BackColor = BrandTheme.Background };
         navigation.Controls.Add(new Label { Text = "偏好设置", ForeColor = BrandTheme.Muted, Bounds = new Rectangle(12, 10, 132, 24) });
@@ -30,7 +40,7 @@ internal sealed class SettingsForm : Form
         var capturePage = Page("捕捉", "选择需要记录的内容与捕捉节奏。");
         var savePage = Page("文件输出", "给每张截图一个合适的去处。");
         var keysPage = Page("快捷键", "双手留在键盘上，也能快速完成捕捉。");
-        var panelPage = Page("工具栏", "让帧简停在你顺手的位置。");
+        var panelPage = Page("工具栏", "让一框停在你顺手的位置。");
         var pages = new[] { capturePage, savePage, keysPage, panelPage };
         var navigationButtons = new List<Button>();
         for (int index = 0; index < pages.Length; index++)
@@ -49,12 +59,12 @@ internal sealed class SettingsForm : Form
             {
                 pages[index].Visible = index == selected;
                 navigationButtons[index].BackColor = index == selected ? BrandTheme.AccentPale : BrandTheme.Background;
-                navigationButtons[index].ForeColor = index == selected ? BrandTheme.Accent : BrandTheme.Ink;
+                navigationButtons[index].ForeColor = index == selected ? BrandTheme.AccentText : BrandTheme.Ink;
                 navigationButtons[index].AccessibleDescription = index == selected ? "当前设置页" : "打开设置页";
             }
         }
 
-        Place(capturePage, cursor, 93); Place(capturePage, copy, 131); Place(capturePage, timestamp, 169);
+        Place(capturePage, review, 88); Place(capturePage, cursor, 119); Place(capturePage, copy, 150); Place(capturePage, timestamp, 181);
         Label(capturePage, "捕捉前延迟", 22, 219); delay.Location = new Point(214, 213); capturePage.Controls.Add(delay); Label(capturePage, "秒", 335, 219);
         Divider(capturePage, 263);
         Add(capturePage, "固定大小区域", 282, true);
@@ -67,19 +77,69 @@ internal sealed class SettingsForm : Form
         browse.Click += (_, _) => { using var chooser = new FolderBrowserDialog { Description = "选择截图输出文件夹", UseDescriptionForTitle = true }; if (Directory.Exists(folder.Text)) chooser.InitialDirectory = folder.Text; if (chooser.ShowDialog(this) == DialogResult.OK) folder.Text = chooser.SelectedPath; }; savePage.Controls.Add(browse);
         Label(savePage, "自动保存格式", 22, 191); format.SetBounds(214, 184, 290, 31); format.FlatStyle = FlatStyle.Flat; format.BackColor = BrandTheme.Background; format.Items.AddRange(["PNG · 无损", "JPEG · 照片", "BMP · 位图", "GIF", "TIFF"]); savePage.Controls.Add(format);
         Label(savePage, "截图输出到", 22, 242); target.SetBounds(214, 235, 386, 31); target.FlatStyle = FlatStyle.Flat; target.BackColor = BrandTheme.Background; target.Items.AddRange(["编辑器", "剪贴板", "文件（每次选择路径）", "文件（自动保存）", "编辑器和剪贴板", "打印机"]); savePage.Controls.Add(target);
-        Add(savePage, "文件名包含日期、时间和毫秒，重名时自动编号。\n录像文件会在结束录制时选择保存位置。", 306);
+        Place(savePage, remember, 290);
+        Add(savePage, "截图记录可从工具栏的设置菜单打开。关闭记录或退出后清空。", 332);
 
-        Place(keysPage, hotkeys, 89); Place(keysPage, alternate, 125);
-        alternate.Text = "使用 Ctrl + Shift + 数字 1–7";
-        var list = new ListView { View = View.Details, FullRowSelect = true, Bounds = new Rectangle(22, 163, 578, 171), HeaderStyle = ColumnHeaderStyle.Nonclickable, BorderStyle = BorderStyle.FixedSingle, BackColor = BrandTheme.Surface, ForeColor = BrandTheme.Ink };
-        list.Columns.Add("动作", 280); list.Columns.Add("默认快捷键", 254);
-        foreach (var item in CapturePanel.Captures.Take(7)) list.Items.Add(new ListViewItem([item.Name, item.Shortcut]));
+        Place(keysPage, hotkeys, 88); Place(keysPage, alternate, 121);
+        alternate.Text = "使用 Ctrl + Shift + 数字 1–7（单独指定的按键优先）";
+        var list = new ListView { View = View.Details, FullRowSelect = true, MultiSelect = false, Bounds = new Rectangle(22, 156, 578, 172),
+            HeaderStyle = ColumnHeaderStyle.Nonclickable, BorderStyle = BorderStyle.FixedSingle,
+            BackColor = BrandTheme.Surface, ForeColor = BrandTheme.Ink, AccessibleName = "全局快捷键" };
+        list.Columns.Add("动作", 216); list.Columns.Add("快捷键", 196); list.Columns.Add("状态", 132);
+        void RefreshKeys()
+        {
+            list.Items.Clear();
+            for (int i = 0; i < CaptureKeys.Count; i++)
+            {
+                var value = CaptureKeys.Resolve(i, alternate.Checked, custom);
+                bool changed = value != CaptureKeys.Resolve(i, settings.AlternateHotkeys, settings.ShortcutOverrides) || !settings.EnableHotkeys;
+                string state = !hotkeys.Checked || value == Keys.None ? "未启用" : changed ? "保存后注册"
+                    : conflicts.Contains(CaptureKeys.Name(i)) ? "被占用" : "已注册";
+                list.Items.Add(new ListViewItem([CaptureKeys.Name(i), CaptureKeys.Label(value), state]));
+            }
+        }
+        void ChangeKey()
+        {
+            if (list.SelectedIndices.Count == 0) return;
+            int index = list.SelectedIndices[0];
+            using var popup = new Form { Text = CaptureKeys.Name(index), ClientSize = new Size(432, 140),
+                FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent, MaximizeBox = false, MinimizeBox = false, KeyPreview = true };
+            BrandTheme.Apply(popup);
+            var prompt = new Label { Text = "按 Ctrl / Alt + 字母或数字，也可使用功能键。\nEsc 取消，Delete 停用，Backspace 恢复预设。", Dock = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleCenter };
+            popup.Controls.Add(prompt);
+            popup.KeyDown += (_, e) =>
+            {
+                e.SuppressKeyPress = true;
+                if (e.KeyCode == Keys.Escape) { popup.Close(); return; }
+                if (e.KeyCode == Keys.Back) custom.Remove(index);
+                else if (e.KeyCode == Keys.Delete) custom[index] = Keys.None;
+                else if (CaptureKeys.Valid(e.KeyData)) custom[index] = e.KeyData;
+                else return;
+                popup.Close();
+            };
+            popup.ShowDialog(this);
+            RefreshKeys();
+            list.Items[index].Selected = true;
+            list.Items[index].EnsureVisible();
+            list.Focus();
+        }
+        list.DoubleClick += (_, _) => ChangeKey();
+        list.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; ChangeKey(); } };
+        hotkeys.CheckedChanged += (_, _) => RefreshKeys();
+        alternate.CheckedChanged += (_, _) => RefreshKeys();
         keysPage.Controls.Add(list);
-        Add(keysPage, conflicts.Count > 0 ? $"有 {conflicts.Count} 个热键被占用，可切换为数字组合。" : "Ctrl+Shift+F12 显示工具栏 · Ctrl+Shift+F9 打开录像机", 351);
-        Place(panelPage, topmost, 93); Place(panelPage, hide, 131);
-        Divider(panelPage, 181);
-        Add(panelPage, "顺手的小技巧", 204, true);
-        Add(panelPage, "拖动标题区域，可以移动悬浮工具栏。\n点击 − 收起到通知区域，双击托盘图标重新显示。\n将图像文件拖到工具栏，即可打开编辑。\n设置保存在当前 Windows 用户的本地应用数据目录。", 250);
+        Add(keysPage, "双击或按 Enter 修改。长截图期间保留 F6 至 F9。", 348);
+        Place(panelPage, topmost, 93); Place(panelPage, hide, 130); Place(panelPage, follow, 167);
+        Divider(panelPage, 209);
+        Label(panelPage, "界面主题", 22, 236);
+        theme.Items.AddRange(["浅色", "深色", "跟随系统"]);
+        theme.Location = new Point(155, 229);
+        theme.SelectedIndex = settings.Theme switch { "dark" => 1, "system" => 2, _ => 0 };
+        panelPage.Controls.Add(theme);
+        Label(panelPage, "下次启动生效", 352, 236);
+        Add(panelPage, "拖动左侧图标可贴边收起，悬停或点击展开。\n关闭跟随选项后，工具栏会留在上次使用的屏幕上。", 290);
+        review.Checked = settings.ReviewSelection; follow.Checked = settings.FollowPointer; remember.Checked = settings.RememberCaptures;
         var cancel = new Button { Text = "取消", DialogResult = DialogResult.Cancel, Bounds = new Rectangle(568, 514, 112, 38) };
         var save = new Button { Text = "保存设置", Bounds = new Rectangle(692, 514, 128, 38) };
         BrandTheme.StyleButton(cancel); BrandTheme.StyleButton(save, true); save.Click += (_, _) => SaveSettings();
@@ -87,12 +147,36 @@ internal sealed class SettingsForm : Form
         cursor.Checked = settings.IncludeCursor; copy.Checked = settings.CopyAfterCapture; timestamp.Checked = settings.Timestamp; topmost.Checked = settings.TopMost; hide.Checked = settings.HideOnCapture; hotkeys.Checked = settings.EnableHotkeys; alternate.Checked = settings.AlternateHotkeys;
         delay.Value = settings.DelaySeconds; fixedWidth.Value = settings.FixedWidth; fixedHeight.Value = settings.FixedHeight; folder.Text = settings.OutputFolder;
         format.SelectedIndex = Array.IndexOf(new[] { "png", "jpg", "bmp", "gif", "tiff" }, settings.OutputFormat); target.SelectedIndex = (int)settings.Output;
+        foreach (Control field in new Control[] { theme, folder, format, target, delay, fixedWidth, fixedHeight })
+        {
+            field.BackColor = BrandTheme.Background;
+            field.ForeColor = BrandTheme.Ink;
+        }
+        RefreshKeys();
         SelectPage(0);
     }
     private void SaveSettings()
     {
         try { if (string.IsNullOrWhiteSpace(folder.Text) || !Path.IsPathFullyQualified(folder.Text)) throw new ArgumentException("请选择有效的绝对文件夹路径。"); _ = Path.GetFullPath(folder.Text); }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "检查输出位置", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+        var seen = new HashSet<Keys>();
+        if (hotkeys.Checked)
+        {
+            for (int i = 0; i < CaptureKeys.Count; i++)
+            {
+                var keys = CaptureKeys.Resolve(i, alternate.Checked, custom);
+                if (keys == Keys.None) continue;
+                if (!seen.Add(keys) || keys is Keys.F6 or Keys.F7 or Keys.F8 or Keys.F9 ||
+                    keys == (Keys.Control | Keys.F10) || keys == (Keys.Control | Keys.F11))
+                {
+                    MessageBox.Show(this, $"{CaptureKeys.Name(i)} 的快捷键 {CaptureKeys.Label(keys)} 与其他操作冲突。", "请更换快捷键");
+                    return;
+                }
+            }
+        }
+        settings.ShortcutOverrides = custom;
+        settings.Theme = theme.SelectedIndex switch { 1 => "dark", 2 => "system", _ => "light" };
+        settings.ReviewSelection = review.Checked; settings.FollowPointer = follow.Checked; settings.RememberCaptures = remember.Checked;
         settings.IncludeCursor = cursor.Checked; settings.CopyAfterCapture = copy.Checked; settings.Timestamp = timestamp.Checked; settings.TopMost = topmost.Checked; settings.HideOnCapture = hide.Checked; settings.EnableHotkeys = hotkeys.Checked; settings.AlternateHotkeys = alternate.Checked;
         settings.DelaySeconds = (int)delay.Value; settings.FixedWidth = (int)fixedWidth.Value; settings.FixedHeight = (int)fixedHeight.Value;
         settings.OutputFolder = folder.Text.Trim(); settings.OutputFormat = new[] { "png", "jpg", "bmp", "gif", "tiff" }[Math.Max(0, format.SelectedIndex)]; settings.Output = (OutputTarget)Math.Max(0, target.SelectedIndex);

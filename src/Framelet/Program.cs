@@ -19,9 +19,10 @@ internal static class Program
         // Isolate app instances by their Framelet profile.
         string channelName = "Framelet_" + StableId(AppSettings.ProfilePath);
         using var single = new Mutex(true, "Local\\" + channelName, out bool created);
-        if (!created) { if (!SingleInstanceChannel.Send(channelName, request)) MessageBox.Show("帧简已在运行。请双击通知区域中的图标显示工具栏。", BrandTheme.Name); return 0; }
+        if (!created) { if (!SingleInstanceChannel.Send(channelName, request)) MessageBox.Show("一框已在运行。请双击通知区域中的图标显示工具栏。", BrandTheme.Name); return 0; }
         var settings = AppSettings.Load();
         AppDiagnostics.Trace("Main: constructing panel");
+        BrandTheme.Configure(settings.Theme);
         var panel = new CapturePanel(settings);
         AppDiagnostics.Trace("Main: panel constructed");
         using var channel = new SingleInstanceChannel(channelName, panel);

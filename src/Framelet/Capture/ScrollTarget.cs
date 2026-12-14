@@ -9,6 +9,8 @@ internal sealed class ScrollTarget : IDisposable
     private readonly IntPtr rootWindow;
     private readonly IntPtr childWindow;
     private readonly Rectangle initialBounds;
+    private readonly Rectangle initialChildBounds;
+    private readonly CaptureTarget[] displays;
     private readonly uint targetThread;
     private readonly uint targetProcess;
     private Point originalPointer;
@@ -24,6 +26,8 @@ internal sealed class ScrollTarget : IDisposable
         this.rootWindow = rootWindow;
         this.childWindow = childWindow;
         initialBounds = WindowRectangle(rootWindow);
+        initialChildBounds = WindowRectangle(childWindow);
+        displays = CaptureTargets.Screens();
         targetThread = GetWindowThreadProcessId(rootWindow, out targetProcess);
     }
 
@@ -32,8 +36,8 @@ internal sealed class ScrollTarget : IDisposable
         if (region.Width <= 0 || region.Height <= 0)
             throw new ArgumentOutOfRangeException(nameof(region), "请先选择有效的滚动区域。");
         var center = targetPoint ?? new Point(region.Left + region.Width / 2, region.Top + region.Height / 2);
-        if (!region.Contains(center))
-            throw new ArgumentOutOfRangeException(nameof(targetPoint), "滚动目标必须位于捕捉区域内。");
+        if (!region.Contains(center) || !Screen.AllScreens.Any(s => s.Bounds.Contains(center)))
+            throw new ArgumentOutOfRangeException(nameof(targetPoint), "请在选框内的可见屏幕上点选正文，避开屏幕间隙。");
         var child = WindowAt(center);
         var root = child == IntPtr.Zero ? IntPtr.Zero : GetAncestor(child, 2);
         return new ScrollTarget(region, center, root, child);
@@ -71,7 +75,7 @@ internal sealed class ScrollTarget : IDisposable
         return true;
     }
 
-    internal bool ScrollDown(out string error)
+    internal bool ScrollDown(out string error, int steps = 1)
     {
         if (!prepared)
         {
@@ -84,7 +88,7 @@ internal sealed class ScrollTarget : IDisposable
             Type = 0,
             Data = new InputData
             {
-                Mouse = new MouseInput { MouseData = unchecked((uint)-120), Flags = 0x0800 }
+                Mouse = new MouseInput { MouseData = unchecked((uint)(-120 * Math.Clamp(steps, 1, 3))), Flags = 0x0800 }
             }
         }];
         if (SendInput(1, inputs, Marshal.SizeOf<Input>()) != 1)
@@ -96,7 +100,7 @@ internal sealed class ScrollTarget : IDisposable
         return true;
     }
 
-    private bool ValidateReady(out string error)
+    internal bool ValidateReady(out string error, bool manual = false)
     {
         if (!ValidateWindow(out error)) return false;
         if (NativeCapture.GetForegroundWindow() != rootWindow)
@@ -104,20 +108,42 @@ internal sealed class ScrollTarget : IDisposable
             error = "当前已切换到其他窗口，自动滚动已停止。";
             return false;
         }
-        if (!GetCursorPos(out var pointer) || !region.Contains(pointer.X, pointer.Y))
+        if (!manual && (!GetCursorPos(out var pointer) || pointer.X != scrollPoint.X || pointer.Y != scrollPoint.Y))
         {
-            error = "鼠标已移出所选区域，自动滚动已停止。";
+            error = "鼠标已离开滚动点，自动滚动已暂停。按 F8 回到原位置，或按 F7 手动滚动。";
             return false;
         }
-        var underPointer = WindowAt(new Point(pointer.X, pointer.Y));
-        if (underPointer == IntPtr.Zero || GetAncestor(underPointer, 2) != rootWindow ||
-            (underPointer != childWindow && !IsChild(childWindow, underPointer) && !IsChild(underPointer, childWindow)))
+        var underPointer = WindowAt(scrollPoint);
+        if (underPointer != childWindow || GetAncestor(underPointer, 2) != rootWindow)
         {
             error = "滚动区域被遮挡或鼠标已移到其他控件，自动滚动已停止。";
             return false;
         }
         error = string.Empty;
         return true;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ScrollInfo
+    {
+        internal uint Size, Mask;
+        internal int Minimum, Maximum;
+        internal uint Page;
+        internal int Position, Track;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetScrollInfo(IntPtr window, int bar, ref ScrollInfo info);
+
+    internal bool AtScrollEnd()
+    {
+        // Never infer the position from a parent: the wheel may still belong
+        // to an independent web view or child document.
+        var info = new ScrollInfo { Size = (uint)Marshal.SizeOf<ScrollInfo>(), Mask = 7 };
+        return GetScrollInfo(childWindow, 1, ref info) && info.Page > 0 &&
+            info.Position > info.Minimum && info.Maximum > info.Minimum &&
+            (long)info.Position + info.Page >= info.Maximum;
     }
 
     private bool ValidateWindow(out string error)
@@ -136,9 +162,10 @@ internal sealed class ScrollTarget : IDisposable
             error = "所选窗口已隐藏或发生变化，自动滚动已停止。";
             return false;
         }
-        if (WindowRectangle(rootWindow) != initialBounds)
+        if (!CaptureTargets.SameLayout(displays, CaptureTargets.Screens()) ||
+            WindowRectangle(rootWindow) != initialBounds || WindowRectangle(childWindow) != initialChildBounds)
         {
-            error = "所选窗口的位置或大小已改变，请重新框选滚动区域。";
+            error = "屏幕布局或滚动区域已改变，请完成已截部分后重新框选。";
             return false;
         }
         error = string.Empty;
@@ -221,7 +248,6 @@ internal sealed class ScrollTarget : IDisposable
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetWindowRect(IntPtr window, out NativeCapture.NativeRect bounds);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool IsWindowVisible(IntPtr window);
-    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool IsChild(IntPtr parent, IntPtr child);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool ScreenToClient(IntPtr window, ref NativeCapture.NativePoint point);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr parameter, IntPtr extraParameter, uint flags, uint timeout, out UIntPtr result);

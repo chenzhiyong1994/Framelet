@@ -10,18 +10,44 @@ internal static class RecordingInteractionSelfTests
         CheckSelectionGeometry();
         CheckBoundaryGeometry();
         CheckBoundaryStates();
+        await CheckAudioLevelsAsync().ConfigureAwait(false);
         await CheckDiscardAsync().ConfigureAwait(false);
         await CheckFinishChoicesAsync().ConfigureAwait(false);
         return
         [
             "PASS Recording selection: reverse drag, corner and interior drag adjustments, 2 x 2 minimum, desktop boundaries and negative origins",
             "PASS Recording boundary: dimensions and recording/paused status, click-through capture exclusion, full-screen and negative-origin edges",
+            "PASS Audio level: synthetic PCM silence, half scale and negative peak; no input devices opened",
             "PASS Recording discard: paused synthetic recording is removed; neighboring data survives; discarded recording cannot resume",
             "PASS Recording finish: cancel and canceled save retain a resumable paused recording; only save requests a destination",
             "PASS Recording finish discard: active recording is removed without selecting a destination; neighboring data survives; recorder can start again",
             "PASS Recording close: cancel keeps the recording open; discard closes the actual form without selecting a destination",
             "PASS Recording save and exit: canceling the destination keeps the recorder open; retry saves MP4 and exits with temporary files cleaned"
         ];
+    }
+
+    private sealed class Meter : IProgress<int>
+    {
+        internal readonly List<int> Readings = [];
+        public void Report(int value) => Readings.Add(value);
+    }
+
+    private static async Task CheckAudioLevelsAsync()
+    {
+        var bytes = new byte[6402];
+        bytes[3201] = 0x40;
+        bytes[6401] = 0x80;
+        using var source = new MemoryStream(bytes);
+        var meter = new Meter();
+        var peak = await AudioLevelProbe.ReadLevelsAsync(source, meter, CancellationToken.None).ConfigureAwait(false);
+        Assert(peak == 0 && meter.Readings.SequenceEqual([-96, -6, 0]),
+            "PCM decoding must preserve silence, half scale and the minimum signed 16-bit value");
+        using var stop = new CancellationTokenSource();
+        stop.Cancel();
+        source.Position = 0;
+        try { await AudioLevelProbe.ReadLevelsAsync(source, meter, stop.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) { return; }
+        throw new InvalidOperationException("Audio checks must be cancellable without consuming the next buffer.");
     }
 
     private static void CheckBoundaryGeometry()

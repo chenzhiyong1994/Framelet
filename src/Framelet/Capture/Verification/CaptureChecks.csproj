@@ -25,6 +25,7 @@
     <Compile Include="NativeTextScrollChecks.cs.fixture" />
     <Compile Include="BrowserReplayChecks.cs.fixture" />
     <Content Include="Fixtures/BrowserScroll/*" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Fixtures/BrowserPanes/*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
 </Project>

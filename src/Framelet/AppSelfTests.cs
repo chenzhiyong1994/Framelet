@@ -16,12 +16,16 @@ internal static class AppSelfTests
             if (results.Any(result => result.StartsWith("FAIL", StringComparison.Ordinal))) throw new InvalidOperationException("Editor behavior checks failed; see individual results above.");
             SettingsRoundTrip(output, results);
             PanelDockingChecks(results);
+            QuickActionChecks(results);
+            if (args.Contains("--with-ocr")) OcrCheck(results);
             results.AddRange(FFmpegDiscoveryChecks.Run(output));
             TestFileFormats(output, results);
             results.AddRange(Task.Run(() => NativeRecordingChecks.RunAsync(Path.Combine(output, "native-recording"))).GetAwaiter().GetResult());
             results.AddRange(Task.Run(RecordingInteractionSelfTests.RunAsync).GetAwaiter().GetResult());
             if (args.Contains("--with-recording"))
             {
+                Task.Run(() => EditorSelfTests.CheckWebPAsync(Path.Combine(output, "editor"))).GetAwaiter().GetResult();
+                results.Add("PASS WebP: lossless BGRA roundtrip and existing output protection");
                 Task.Run(async () => await ScreenRecordingSession.RunEncodingSelfTestAsync(Path.Combine(output, "recording"))).GetAwaiter().GetResult();
                 Task.Run(async () => await VideoTrimService.RunSelfTestAsync(Path.Combine(output, "recording", "recording-self-test.mp4"), Path.Combine(output, "recording"))).GetAwaiter().GetResult();
                 results.Add("PASS Recording: actual H.264 / WMV encoding, pause/resume and segment joining");
@@ -44,8 +48,11 @@ internal static class AppSelfTests
         {
             AppSettings.ProfilePath = Path.Combine(output, "test-profile.json");
             var settings = new AppSettings { OutputFolder = Path.Combine(output, "自动保存"), IncludeCursor = true, FixedWidth = 1280, FixedHeight = 720, Output = OutputTarget.EditorAndClipboard, AlternateHotkeys = true, PanelX = -1920, PanelY = 250, PanelDockEdge = "Left" };
+            settings.RememberCaptures = true;
+            settings.ShortcutOverrides[5] = Keys.Control | Keys.B;
             settings.Save(); var loaded = AppSettings.Load();
             Assert(loaded.OutputFolder == settings.OutputFolder && loaded.IncludeCursor && loaded.FixedWidth == 1280 && loaded.FixedHeight == 720 && loaded.Output == OutputTarget.EditorAndClipboard && loaded.AlternateHotkeys, "settings round-trip");
+            Assert(loaded.RememberCaptures && loaded.ShortcutOverrides[5] == (Keys.Control | Keys.B), "shortcut and history settings round-trip");
             Assert(loaded.PanelX == -1920 && loaded.PanelY == 250 && loaded.PanelDockEdge == "Left", "docked panel position persists");
             File.WriteAllText(AppSettings.ProfilePath, "{\"FixedWidth\":-50,\"DelaySeconds\":10000,\"OutputFormat\":\"invalid\",\"Output\":999}");
             loaded = AppSettings.Load(); Assert(loaded.FixedWidth == 1 && loaded.DelaySeconds == 30 && loaded.OutputFormat == "png" && loaded.Output == OutputTarget.Editor, "settings validation");
@@ -69,6 +76,41 @@ internal static class AppSelfTests
         }
         results.Add("PASS Capture output: real PNG/JPEG/BMP/GIF/TIFF files decode at expected dimensions");
     }
+    private static void QuickActionChecks(List<string> results)
+    {
+        using var history = new CaptureHistory();
+        using var frame = new Bitmap(86, 36);
+        for (int i = 0; i < 10; i++)
+        {
+            frame.SetPixel(0, 0, Color.FromArgb(i, i, i));
+            Assert(history.Remember(frame), "remember small bitmap");
+        }
+        Assert(history.Items.Count == 8 && history.Items[^1].Image.GetPixel(0, 0).R == 2, "bounded independent history");
+        history.Dispose();
+        Assert(history.Items.Count == 0, "clear screenshot history");
+        var custom = new Dictionary<int, Keys> { [5] = Keys.Alt | Keys.B, [3] = Keys.None };
+        Assert(CaptureKeys.Resolve(5, false, custom) == (Keys.Alt | Keys.B) && CaptureKeys.Resolve(3, true, custom) == Keys.None,
+            "a custom shortcut or a disabled action overrides both presets");
+        Assert(CaptureKeys.Label(CaptureKeys.Resolve(2, false, custom)) == "Ctrl+PrtSc"
+            && CaptureKeys.Label(CaptureKeys.Resolve(2, true, custom)) == "Ctrl+Shift+3", "shortcut labels reflect the registered keys");
+        Assert(!CaptureKeys.Valid(Keys.S) && CaptureKeys.Valid(Keys.F3), "plain letters cannot become global hotkeys");
+        results.Add("PASS Quick actions: bounded session history, clear, shortcut presets and per-action overrides");
+    }
+
+    private static void OcrCheck(List<string> results)
+    {
+        using var image = new Bitmap(1024, 180);
+        using (var g = Graphics.FromImage(image))
+        using (var font = new Font("Microsoft YaHei UI", 42))
+        {
+            g.Clear(Color.White);
+            g.DrawString("一框  Framelet  5128", font, Brushes.Black, 32, 42);
+        }
+        string text = Task.Run(() => LocalOcr.ReadAsync(image, CancellationToken.None)).GetAwaiter().GetResult();
+        Assert(text.Replace(" ", "").Contains("5128"), "local recognition did not read the sample number: " + text);
+        results.Add("PASS OCR: Windows recognized the synthetic test number offline");
+    }
+
     private static void PanelDockingChecks(List<string> results)
     {
         var area = new Rectangle(0, 0, 1920, 1040);

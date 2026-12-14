@@ -14,25 +14,38 @@ internal static class EditorDialogs
 
     public static Size? Resize(IWin32Window owner, Size original)
     {
-        using var form = Base("调整图像大小", new Size(350, 222));
-        var width = Number(original.Width, 1, 30000, new Point(115, 24));
-        var height = Number(original.Height, 1, 30000, new Point(115, 67));
+        using var form = ResizeDialog(original, out var width, out var height);
+        return form.ShowDialog(owner) == DialogResult.OK ? new Size((int)width.Value, (int)height.Value) : null;
+    }
+
+    internal static Form ResizeDialog(Size original, out NumericUpDown widthInput, out NumericUpDown heightInput)
+    {
+        var form = Base("调整图像大小", new Size(350, 222));
+        int longest = Math.Max(64000, Math.Max(original.Width, original.Height));
+        var width = Number(original.Width, 1, longest, new Point(115, 24));
+        var height = Number(original.Height, 1, longest, new Point(115, 67));
         var ratio = new CheckBox { Text = "保持纵横比", Checked = true, AutoSize = true, Location = new Point(115, 112) };
         form.Controls.AddRange([new Label { Text = "宽度（像素）", AutoSize = true, Location = new Point(20, 28) }, width,
             new Label { Text = "高度（像素）", AutoSize = true, Location = new Point(20, 71) }, height, ratio]);
         bool updating = false;
-        width.ValueChanged += (_, _) =>
+        void LinkDimensions(NumericUpDown source, NumericUpDown target, int from, int to)
         {
             if (updating || !ratio.Checked) return;
-            updating = true; height.Value = Math.Clamp(Math.Round(width.Value * original.Height / original.Width), 1, 30000); updating = false;
-        };
-        height.ValueChanged += (_, _) =>
-        {
-            if (updating || !ratio.Checked) return;
-            updating = true; width.Value = Math.Clamp(Math.Round(height.Value * original.Width / original.Height), 1, 30000); updating = false;
-        };
+            updating = true;
+            decimal value = Math.Round(source.Value * to / from);
+            target.Value = Math.Clamp(value, 1, longest);
+            if (value > longest) source.Value = Math.Max(1, Math.Round(target.Value * from / to));
+            updating = false;
+        }
+        width.ValueChanged += (_, _) => LinkDimensions(width, height, original.Width, original.Height);
+        height.ValueChanged += (_, _) => LinkDimensions(height, width, original.Height, original.Width);
+        ratio.CheckedChanged += (_, _) => LinkDimensions(width, height, original.Width, original.Height);
+        form.Controls.Add(new Label { Text = "最多 8000 万像素，超出时保留原图", AutoSize = true,
+            Location = new Point(20, 141), ForeColor = BrandTheme.Muted });
         Buttons(form);
-        return form.ShowDialog(owner) == DialogResult.OK ? new Size((int)width.Value, (int)height.Value) : null;
+        widthInput = width;
+        heightInput = height;
+        return form;
     }
 
     public static int? Value(IWin32Window owner, string title, string label, int value, int min, int max)

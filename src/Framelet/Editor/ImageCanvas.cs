@@ -17,7 +17,7 @@ public static class EditorViewport
         new((clientPoint.X - origin.X) / zoom, (clientPoint.Y - origin.Y) / zoom);
 }
 
-internal sealed class ImageCanvas : ScrollableControl
+internal sealed partial class ImageCanvas : ScrollableControl
 {
     [Flags]
     private enum CropEdge { None = 0, Left = 1, Right = 2, Top = 4, Bottom = 8 }
@@ -44,6 +44,7 @@ internal sealed class ImageCanvas : ScrollableControl
         set
         {
             CancelCrop();
+            finishText?.Invoke(false);
             if (document != null) document.Changed -= DocumentChanged;
             document = value;
             if (document != null) document.Changed += DocumentChanged;
@@ -56,7 +57,7 @@ internal sealed class ImageCanvas : ScrollableControl
     public AnnotationTool Tool
     {
         get => tool;
-        set { CancelCrop(); tool = value; Cursor = DefaultToolCursor; Invalidate(); }
+        set { CancelCrop(); tool = value; Cursor = DefaultToolCursor; ClearSelection(); }
     }
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -92,8 +93,8 @@ internal sealed class ImageCanvas : ScrollableControl
         set
         {
             CancelCrop();
-            zoom = Math.Clamp(value, .05f, 8f);
-            UpdateScrollSize(); Invalidate(); ZoomChanged?.Invoke(this, EventArgs.Empty);
+            zoom = Math.Clamp(value, .001f, 8f);
+            UpdateScrollSize(); Invalidate(); ZoomChanged?.Invoke(this, EventArgs.Empty); ViewChanged?.Invoke();
         }
     }
 
@@ -112,14 +113,37 @@ internal sealed class ImageCanvas : ScrollableControl
         AutoScrollPosition = Point.Empty;
     }
 
+    public event Action? ViewChanged;
+    public float VisibleStart => document == null ? 0 : Math.Clamp(-ImageOrigin.Y / (zoom * document.Image.Height), 0, 1);
+    public float VisibleEnd => document == null ? 1 : Math.Clamp((ClientSize.Height - ImageOrigin.Y) / (zoom * document.Image.Height), 0, 1);
+
+    public void FitWidth()
+    {
+        if (document == null) return;
+        var middle = (VisibleStart + VisibleEnd) / 2;
+        Zoom = Math.Min(1, (Width - 40f - SystemInformation.GetVerticalScrollBarWidthForDpi(DeviceDpi)) / document.Image.Width);
+        Seek(middle);
+    }
+
+    public void Seek(float fraction)
+    {
+        if (document == null) return;
+        int y = (int)Math.Round(Math.Clamp(fraction, 0, 1) * document.Image.Height * zoom + 18 - ClientSize.Height / 2f);
+        AutoScrollPosition = new Point(-AutoScrollPosition.X, Math.Max(0, y));
+        Invalidate();
+        ViewChanged?.Invoke();
+    }
+
     public void ClearSelection()
     {
+        selectedMark = -1;
         selection = Rectangle.Empty; Invalidate(); SelectionChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public void SelectAll()
     {
         if (document == null) return;
+        selectedMark = -1;
         selection = new Rectangle(Point.Empty, document.Image.Size);
         Invalidate(); SelectionChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -137,8 +161,10 @@ internal sealed class ImageCanvas : ScrollableControl
     private void DocumentChanged(object? sender, EventArgs e)
     {
         CancelCrop();
+        selectedMark = -1;
+        NextNumber = 1 + (document?.Marks.LastOrDefault(mark => mark.Tool == AnnotationTool.Number)?.Number ?? 0);
         if (document != null) selection.Intersect(new Rectangle(Point.Empty, document.Image.Size));
-        UpdateScrollSize(); Invalidate();
+        UpdateScrollSize(); Invalidate(); ViewChanged?.Invoke();
     }
 
     private void UpdateScrollSize()
@@ -164,7 +190,15 @@ internal sealed class ImageCanvas : ScrollableControl
         {
             e.Graphics.InterpolationMode = zoom >= 2 ? InterpolationMode.NearestNeighbor : InterpolationMode.HighQualityBicubic;
             e.Graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            e.Graphics.DrawImage(image, display, new RectangleF(0, 0, image.Width, image.Height), GraphicsUnit.Pixel);
+            var clip = e.ClipRectangle;
+            var visible = RectangleF.FromLTRB(
+                Math.Max(0, MathF.Floor((clip.Left - origin.X) / zoom) - 2),
+                Math.Max(0, MathF.Floor((clip.Top - origin.Y) / zoom) - 2),
+                Math.Min(image.Width, MathF.Ceiling((clip.Right - origin.X) / zoom) + 2),
+                Math.Min(image.Height, MathF.Ceiling((clip.Bottom - origin.Y) / zoom) + 2));
+            if (visible.Width > 0 && visible.Height > 0)
+                e.Graphics.DrawImage(image, new RectangleF(origin.X + visible.X * zoom, origin.Y + visible.Y * zoom,
+                    visible.Width * zoom, visible.Height * zoom), visible, GraphicsUnit.Pixel);
         }
         using (var outline = new Pen(Color.FromArgb(140, 140, 140)))
             e.Graphics.DrawRectangle(outline, display.X - 1, display.Y - 1, display.Width + 1, display.Height + 1);
@@ -175,6 +209,11 @@ internal sealed class ImageCanvas : ScrollableControl
             return;
         }
         if (CanCropEdges && !dragging) DrawCropHandles(e.Graphics, display);
+        if (SelectedMark != null)
+        {
+            DrawSelectedMark(e.Graphics, origin);
+            return;
+        }
 
         if (dragging && tool != AnnotationTool.Select && tool != AnnotationTool.Text && tool != AnnotationTool.Number && tool != AnnotationTool.Mosaic)
         {
@@ -226,15 +265,30 @@ internal sealed class ImageCanvas : ScrollableControl
         var point = Convert(e.Location, false);
         if (point.X < 0 || point.Y < 0 || point.X > document.Image.Width || point.Y > document.Image.Height) return;
         start = end = point; stroke.Clear(); stroke.Add(point);
+        if (tool == AnnotationTool.Select)
+        {
+            selectedMark = (ModifierKeys & Keys.Alt) == 0 ? document.HitMark(point, 4 / zoom) : -1;
+            selection = Rectangle.Empty;
+            if (SelectedMark != null)
+            {
+                if (e.Clicks == 2 && SelectedMark.Tool == AnnotationTool.Text)
+                {
+                    EditText(SelectedMark.Start, selectedMark);
+                    return;
+                }
+                dragging = true; Capture = true;
+                SelectionChanged?.Invoke(this, EventArgs.Empty);
+                Invalidate(); return;
+            }
+        }
         if (tool == AnnotationTool.Text)
         {
-            string? text = RequestText?.Invoke();
-            if (!string.IsNullOrWhiteSpace(text)) TryEdit(() => document.Annotate(tool, start, start, StrokeColor, StrokeWidth, text, fontSize: TextSize));
+            EditText(point);
             return;
         }
         if (tool == AnnotationTool.Number)
         {
-            TryEdit(() => document.Annotate(tool, start, start, StrokeColor, StrokeWidth, number: NextNumber++, fontSize: TextSize)); return;
+            TryEdit(() => document.Annotate(tool, start, start, StrokeColor, StrokeWidth, number: NextNumber, fontSize: TextSize)); return;
         }
         dragging = true; Capture = true;
         if (tool == AnnotationTool.Select) selection = Rectangle.Empty;
@@ -249,10 +303,16 @@ internal sealed class ImageCanvas : ScrollableControl
         ImagePointerMoved?.Invoke(Point.Round(point));
         if (panning)
         {
-            AutoScrollPosition = new Point(-(scrollStart.X + e.X - panStart.X), -(scrollStart.Y + e.Y - panStart.Y)); Invalidate(); return;
+            AutoScrollPosition = new Point(-(scrollStart.X + e.X - panStart.X), -(scrollStart.Y + e.Y - panStart.Y)); Invalidate(); ViewChanged?.Invoke(); return;
         }
         if (IsCropping) { UpdateCropPreview(e.Location); return; }
-        if (!dragging) { Cursor = CropCursor(HitCropEdge(e.Location)); return; }
+        if (!dragging)
+        {
+            var edge = HitCropEdge(e.Location);
+            Cursor = edge == CropEdge.None && Tool == AnnotationTool.Select && document.HitMark(point, 4 / zoom) >= 0
+                ? Cursors.SizeAll : CropCursor(edge);
+            return;
+        }
         end = point;
         if ((ModifierKeys & Keys.Shift) != 0 && tool is AnnotationTool.Rectangle or AnnotationTool.Ellipse)
         {
@@ -279,7 +339,12 @@ internal sealed class ImageCanvas : ScrollableControl
         if (panning) { panning = false; Capture = false; Cursor = DefaultToolCursor; return; }
         if (!dragging || document == null) return;
         dragging = false; Capture = false;
-        if (tool == AnnotationTool.Select)
+        if (SelectedMark is { } mark)
+        {
+            var offset = MarkOffset(mark);
+            if (offset != Point.Empty) ReplaceSelected(mark.Translate(offset.X, offset.Y));
+        }
+        else if (tool == AnnotationTool.Select)
         {
             selection = Rectangle.Round(EditorDocument.Normalized(start, end));
             selection.Intersect(new Rectangle(Point.Empty, document.Image.Size));
@@ -293,20 +358,39 @@ internal sealed class ImageCanvas : ScrollableControl
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         if (IsCropping) return;
-        if ((ModifierKeys & Keys.Control) != 0) Zoom *= e.Delta > 0 ? 1.2f : 1 / 1.2f;
+        if ((ModifierKeys & Keys.Control) != 0)
+        {
+            var anchor = Convert(e.Location, true);
+            Zoom *= e.Delta > 0 ? 1.2f : 1 / 1.2f;
+            AutoScrollPosition = new Point(Math.Max(0, (int)(anchor.X * zoom + 18 - e.X)),
+                Math.Max(0, (int)(anchor.Y * zoom + 18 - e.Y)));
+        }
         else base.OnMouseWheel(e);
-        Invalidate();
+        Invalidate(); ViewChanged?.Invoke();
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (finishText != null)
+        {
+            if (keyData == Keys.Escape || keyData == Keys.Enter)
+            {
+                finishText(keyData == Keys.Enter);
+                Focus();
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+        if (keyData == Keys.Delete && SelectedMark != null) { ReplaceSelected(null); return true; }
+        if (keyData == Keys.F2 && SelectedMark is { Tool: AnnotationTool.Text } text)
+        { EditText(text.Start, selectedMark); return true; }
         if (keyData == Keys.Escape && IsCropping) { CancelCrop(); return true; }
-        if (keyData == Keys.Escape) { dragging = false; Capture = false; ClearSelection(); return true; }
+        if (keyData == Keys.Escape) { dragging = false; Capture = false; Tool = AnnotationTool.Select; return true; }
         return base.ProcessCmdKey(ref msg, keyData);
     }
 
-    protected override void OnResize(EventArgs e) { base.OnResize(e); Invalidate(); }
-    protected override void OnScroll(ScrollEventArgs se) { base.OnScroll(se); Invalidate(); }
+    protected override void OnResize(EventArgs e) { base.OnResize(e); Invalidate(); ViewChanged?.Invoke(); }
+    protected override void OnScroll(ScrollEventArgs se) { base.OnScroll(se); Invalidate(); ViewChanged?.Invoke(); }
     private void TryEdit(Action action) { try { action(); } catch (Exception ex) { OperationFailed?.Invoke(ex); } }
 
     private CropEdge HitCropEdge(Point point)
@@ -426,6 +510,7 @@ internal sealed class ImageCanvas : ScrollableControl
 
     protected override void Dispose(bool disposing)
     {
+        if (disposing) finishText?.Invoke(false);
         if (disposing && document != null) document.Changed -= DocumentChanged;
         base.Dispose(disposing);
     }

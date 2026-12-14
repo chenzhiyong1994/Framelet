@@ -68,12 +68,15 @@ internal static class StitchingChecks
         True(session.Append(fixedThird).Status == ScrollMatchStatus.Matched, "incremental session resumes after rejected frame");
         using var incremental = session.ToBitmap();
         PixelsEqual(incremental, fixedExpected, "incremental fixed-bar output equals the document");
+        CheckUndoAndPreview(session, document, fixedSecond, fixedThird, fixedExpected);
         using var ownedSession = new ScrollCaptureSession();
         using (var disposableInput = (Bitmap)first.Clone()) ownedSession.Append(disposableInput);
         using var ownedResult = ownedSession.ToBitmap();
         PixelsEqual(ownedResult, first, "incremental session owns its retained pixels");
         using var emptySession = new ScrollCaptureSession();
         Throws<InvalidOperationException>(() => emptySession.ToBitmap(), "empty incremental output is rejected");
+        Throws<InvalidOperationException>(() => emptySession.CreatePreview(80, 60), "empty preview is rejected");
+        True(!emptySession.CanUndo && !emptySession.UndoLast(), "empty sessions cannot be undone");
         emptySession.Dispose();
         Throws<ObjectDisposedException>(() => emptySession.Append(first), "disposed incremental session cannot accept a frame");
 
@@ -91,14 +94,49 @@ internal static class StitchingChecks
         True(longSession.Append(invalidFrame).Status == ScrollMatchStatus.Unmatched, "unmatched frame is rejected without losing accepted strips");
         using var afterRejected = longSession.ToBitmap();
         PixelsEqual(afterRejected, longExpected, "failed append leaves the complete result available");
+        True(longSession.UndoLast(), "a failed append preserves the previous undo transaction");
+        using var beforeLast = longSession.ToBitmap();
+        using var beforeLastExpected = Viewport(document, 0, 1280, 60, 44);
+        PixelsEqual(beforeLast, beforeLastExpected, "undo restores trimmed footer rows across several short strips");
+        using var smallPreview = longSession.CreatePreview(50, 24);
+        for (int row = 0; row < smallPreview.Height; row++)
+            True(smallPreview.GetPixel(0, row).A == 255, "tiny previews have no gaps between rounded strips");
         using var overHeight = new Bitmap(2, 64001);
         using var limited = new ScrollCaptureSession();
         Throws<ArgumentException>(() => limited.Append(overHeight), "session enforces output height before allocating retained copies");
         Equal(limited.FrameCount, 0, "failed initial append leaves an empty session");
         CheckRowTextures();
+        CheckSmallBandedPane();
         CheckBrowserChrome(document);
         CheckRepeatedCardsWithOccludedText();
         return checks;
+    }
+
+    private static void CheckUndoAndPreview(ScrollCaptureSession session, Bitmap document, Bitmap second, Bitmap third, Bitmap expected)
+    {
+        using var preview = session.CreatePreview(100, 94);
+        True(preview.Size == new Size(76, 94), "preview fits its bounding box without stretching");
+        Equal(preview.GetPixel(0, 0).ToArgb(), expected.GetPixel(0, 0).ToArgb(), "preview includes the header");
+        Equal(preview.GetPixel(0, 93).ToArgb(), expected.GetPixel(0, 939).ToArgb(), "preview includes the footer");
+        Throws<ArgumentOutOfRangeException>(() => session.CreatePreview(0, 80), "invalid preview size is rejected");
+        using var fourth = Viewport(document, 510, 600, 60, 44);
+        var rejected = session.Append(fourth, match =>
+        {
+            Equal(match.VerticalShift, 170, "pane guard sees the actual displacement");
+            True(session.LastFrame != null && session.Height == 940, "pane guard runs before mutating state");
+            return false;
+        });
+        True(rejected.Status == ScrollMatchStatus.Unmatched && session.FrameCount == 3 && session.CanUndo,
+            "rejected pane change retains the previous undo transaction");
+        True(session.UndoLast() && !session.CanUndo && !session.UndoLast(), "undo history is bounded to the latest append");
+        True(session.Height == 770 && session.FrameCount == 2, "undo restores the previous dimensions and count");
+        using var undone = session.ToBitmap();
+        using var before = Viewport(document, 0, 770, 60, 44);
+        PixelsEqual(undone, before, "undo restores the original accepted pixels");
+        True(session.Append(second).Status == ScrollMatchStatus.Duplicate, "undo restores the previous matching frame");
+        True(session.Append(third).Status == ScrollMatchStatus.Matched, "resuming after undo revalidates the next segment");
+        using var resumed = session.ToBitmap();
+        PixelsEqual(resumed, expected, "undo and resume do not lose a single row");
     }
 
     private static Bitmap MakeDocument(int width, int height)
@@ -139,6 +177,38 @@ internal static class StitchingChecks
         var scrollbar = ImageStitcher.Analyze(scrollFirst, scrollSecond);
         True(scrollbar.Status == ScrollMatchStatus.Matched && scrollbar.VerticalShift == 170,
             "a moving inner scrollbar must not veto an otherwise exact document overlap");
+        using var session = new ScrollCaptureSession();
+        session.Append(scrollFirst);
+        session.Append(scrollSecond);
+        True(session.SuggestedRightTrim == 0 && !session.ScrollbarAtEnd,
+            "inner scrollbars must not trigger trimming or infer a page end");
+
+        using var changedText = (Bitmap)scrollFirst.Clone();
+        using (var graphics = Graphics.FromImage(changedText))
+        using (var font = new Font("Segoe UI", 12))
+            graphics.DrawString("87", font, Brushes.White, 400, 18);
+        True(!ImageStitcher.AreEquivalent(scrollFirst, changedText),
+            "a changed reference number on a stationary toolbar must not be masked");
+        using var statusLabel = (Bitmap)scrollFirst.Clone();
+        using (var graphics = Graphics.FromImage(statusLabel))
+        using (var font = new Font("Segoe UI", 10))
+        {
+            graphics.FillRectangle(Brushes.Red, 400, 18, 22, 20);
+            graphics.DrawString("1", font, Brushes.White, 404, 19);
+        }
+        True(!ImageStitcher.AreEquivalent(scrollFirst, statusLabel),
+            "a colored notification containing text cannot be treated as a solid status light");
+        using var footerBadge = (Bitmap)scrollFirst.Clone();
+        using (var graphics = Graphics.FromImage(footerBadge)) graphics.FillRectangle(Brushes.Red, 550, 570, 16, 16);
+        True(ImageStitcher.AreEquivalent(scrollFirst, footerBadge), "a footer indicator may blink without blocking settling");
+        var footerShift = ImageStitcher.Analyze(footerBadge, scrollSecond);
+        True(footerShift.Status == ScrollMatchStatus.Matched && footerShift.VerticalShift == 170,
+            "a footer indicator and scrolling inner thumb preserve the exact displacement");
+        using var changedBody = (Bitmap)scrollFirst.Clone();
+        using (var graphics = Graphics.FromImage(changedBody))
+            graphics.FillRectangle(Brushes.Red, 550, 300, 16, 16);
+        True(!ImageStitcher.AreEquivalent(scrollFirst, changedBody),
+            "a local change in the body is not a toolbar badge");
 
         using var hoverFirst = Viewport(document, 0, 600, 60, 44);
         using var hoverSecond = Viewport(document, 170, 600, 60, 44);
@@ -164,6 +234,57 @@ internal static class StitchingChecks
         Equal(ImageStitcher.FindVerticalOverlap(first, second), 90, "full-width row colors retain vertical-only matching evidence");
         using var joined = ImageStitcher.Stitch([first, second, third]);
         PixelsEqual(joined, document, "horizontal color bands stitch without dropping any source row");
+    }
+
+    private static void CheckSmallBandedPane()
+    {
+        // A 32-pixel text tile crosses the edge of the pane. The thumb moves by 45 px,
+        // while the window corner and frame stay still, independent of the 120 px scroll.
+        using var bands = new Bitmap(343, 620);
+        using (var graphics = Graphics.FromImage(bands))
+            for (int y = 0; y < bands.Height; y++)
+            {
+                using var pen = new Pen(Color.FromArgb(y * 37 % 251, y * 61 % 253, y * 17 % 241));
+                graphics.DrawLine(pen, 0, y, bands.Width, y);
+            }
+        Bitmap ScreenAt(int step)
+        {
+            var frame = new Bitmap(1920, 1080);
+            using var graphics = Graphics.FromImage(frame);
+            graphics.Clear(Color.FromArgb(31, 42, 54));
+            graphics.DrawImage(bands, new Rectangle(32, 79, 343, 260),
+                new Rectangle(0, step * 120, 343, 260), GraphicsUnit.Pixel);
+            graphics.FillRectangle(Brushes.WhiteSmoke, 375, 79, 17, 260);
+            graphics.FillRectangle(Brushes.Gray, 383, 88 + 45 * step, 2, 94);
+            for (int y = 332; y < 339; y++)
+                graphics.FillRectangle(Brushes.Black, 391 - (y - 332), y, y - 330, 1);
+            return frame;
+        }
+        using var first = ScreenAt(0);
+        using var second = ScreenAt(1);
+        using var third = ScreenAt(2);
+        using var fourth = ScreenAt(3);
+        var match = ImageStitcher.Analyze(first, second);
+        True(match.Status == ScrollMatchStatus.Matched && match.VerticalShift == 120,
+            $"vertical-only evidence excludes stationary frame corners at a pane boundary: {match}");
+        var reverse = ImageStitcher.Analyze(second, first);
+        True(reverse.Status == ScrollMatchStatus.Upward && reverse.VerticalShift == -120,
+            "scrollbar at a pane boundary does not change reverse motion into a valid append");
+        using var result = ImageStitcher.Stitch([first, second, third, fourth]);
+        using var pane = result.Clone(new Rectangle(32, 79, 343, 620), PixelFormat.Format32bppArgb);
+        PixelsEqual(pane, bands, "a small pane in a full desktop preserves every band at all three steps");
+
+        // A narrow set of high-contrast glyph strokes between sampled columns disagrees.
+        // The row bands still match exactly, so local inspection must veto this candidate.
+        for (int y = 121; y < 135; y++)
+            for (int stroke = 0; stroke < 8; stroke++)
+            {
+                int x = 340 + y % 2 + stroke;
+                first.SetPixel(x, y + 120, stroke / 3 == 1 ? Color.Black : Color.White);
+                second.SetPixel(x, y, stroke / 3 == 1 ? Color.White : Color.Black);
+            }
+        True(ImageStitcher.Analyze(first, second).Status == ScrollMatchStatus.Unmatched,
+            "vertical fallback still rejects conflicting glyph strokes in the moving pane");
     }
 
     private static void CheckRepeatedCardsWithOccludedText()

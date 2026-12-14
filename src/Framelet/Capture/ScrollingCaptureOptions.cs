@@ -3,11 +3,12 @@ namespace Framelet;
 internal sealed class ScrollingCaptureOptions : Form
 {
     internal CaptureMode SelectionMode { get; private set; } = CaptureMode.Rectangle;
+    internal bool StartManual { get; private set; }
 
     internal ScrollingCaptureOptions()
     {
         BrandTheme.Apply(this);
-        Text = BrandTheme.Name + " · 自动滚动捕捉";
+        Text = BrandTheme.Name + " · 长截图";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         StartPosition = FormStartPosition.CenterScreen;
         MaximizeBox = false;
@@ -17,9 +18,12 @@ internal sealed class ScrollingCaptureOptions : Form
         var layout = new TableLayoutPanel { AutoSize = true, Padding = new Padding(20), ColumnCount = 1 };
         layout.Controls.Add(new Label
         {
-            Text = "选择捕捉范围，随后自动向下滚动并拼接。\n请先滚到需要的起点。框选时让中心落在正文；点选屏幕时点击需要滚动的内容。",
+            Text = "请先滚到起点。框选后，可单击正文指定滚动位置。\n截取整个屏幕时，直接点击要滚动的内容。",
             AutoSize = true, MaximumSize = new Size(430, 0), Margin = new Padding(0, 0, 0, 16)
         });
+        var manual = new CheckBox { Text = "由我滚动（不自动发送滚轮）", AutoSize = true, Margin = new Padding(0, 0, 0, 16) };
+        manual.CheckedChanged += (_, _) => StartManual = manual.Checked;
+        layout.Controls.Add(manual);
         var regionButton = new Button { Text = "框选滚动区域", AutoSize = true, MinimumSize = new Size(430, 42) };
         var screenButton = new Button { Text = "点选整个屏幕", AutoSize = true, MinimumSize = new Size(430, 42) };
         BrandTheme.StyleButton(regionButton, true);

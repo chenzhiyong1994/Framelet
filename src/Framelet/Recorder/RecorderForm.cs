@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 
@@ -15,6 +16,12 @@ public sealed partial class RecorderForm : Form
     private readonly CheckBox minimize = new() { Text = "开始时最小化录像机", Checked = true, AutoSize = true };
     private readonly ComboBox audioDevice = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly Button extensionButton = new() { Text = "扩展录音…", Width = 120 };
+    private readonly Button levelCheck = new() { Name = "TestAudioLevel", Enabled = false };
+    private readonly ProgressBar levelMeter = new() { Maximum = 100, AccessibleName = "所选声音的实时峰值" };
+    private readonly Label levelStatus = RecorderFieldLabel("不采集声音");
+    private readonly FlowLayoutPanel savedActions = new() { Name = "SavedRecordingActions", AutoSize = true,
+        AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = Padding.Empty, Dock = DockStyle.Fill, Visible = false };
+    private CancellationTokenSource? levelCheckCancellation;
     private readonly Button startButton = new() { Text = "●  录制", Width = 104, Height = 30 };
     private readonly Button pauseButton = new() { Text = "Ⅱ  暂停", Enabled = false, Width = 104, Height = 30 };
     private readonly Button stopButton = new() { Text = "■  结束", Enabled = false, Width = 104, Height = 30 };
@@ -72,6 +79,7 @@ public sealed partial class RecorderForm : Form
         selectScreen.Click += async (_, _) => await SelectRegionAsync(chooseScreen: true);
         extensionButton.Click += async (_, _) => await ConfigureAudioAsync();
         audioDevice.SelectedIndexChanged += (_, _) => RefreshReadyStatus();
+        levelCheck.Click += async (_, _) => await CheckAudioLevelAsync();
         startButton.Click += async (_, _) => await StartRecordingAsync();
         pauseButton.Click += async (_, _) => await TogglePauseAsync();
         stopButton.Click += async (_, _) => await FinishRecordingAsync();
@@ -85,6 +93,7 @@ public sealed partial class RecorderForm : Form
         timer.Tick += async (_, _) => await OnTimerAsync();
         FormClosing += OnClosing;
         RefreshArea();
+        RefreshReadyStatus();
         SetButtons();
         ResumeLayout(true);
         Size = GetPreferredSize(Size.Empty);
@@ -94,16 +103,27 @@ public sealed partial class RecorderForm : Form
     {
         var bounds = region.Checked ? selectedBounds : selectedScreenBounds;
         areaLabel.Text = bounds is { } rectangle
-            ? $"{(region.Checked ? "矩形区域" : "已选屏幕")}：{rectangle.Width} × {rectangle.Height} 像素  ({rectangle.X}, {rectangle.Y})"
-            : region.Checked ? "请点击“选择区域”，拖动鼠标选择需要录制的范围。"
-                : "请点击“选择屏幕”，点选需要录制的显示器。";
+            ? $"{DescribeArea(rectangle, region.Checked)} · {rectangle.Width} × {rectangle.Height} 像素  ({rectangle.X}, {rectangle.Y})"
+            : region.Checked ? "点击「选择区域」或开始后拖动框选。"
+                : $"检测到 {Screen.AllScreens.Length} 台显示器，开始时点选要录制的屏幕。";
         selectArea.Enabled = region.Checked;
         selectScreen.Enabled = fullScreen.Checked;
     }
 
+    private static string DescribeArea(Rectangle bounds, bool region)
+    {
+        var screens = Screen.AllScreens;
+        if (region && screens.Count(screen => screen.Bounds.IntersectsWith(bounds)) > 1) return "跨屏区域";
+        var screen = Array.FindIndex(screens, display => display.Bounds.IntersectsWith(bounds));
+        if (screen < 0) return "区域不在当前屏幕内";
+        var name = screens[screen].DeviceName.Split('\\').Last();
+        var number = name.StartsWith("DISPLAY", StringComparison.OrdinalIgnoreCase) && name.Length > 7 ? name[7..] : (screen + 1).ToString();
+        return $"屏幕 {number}{(screens[screen].Primary ? "（主屏）" : "")}{(region ? "局部" : "全屏")}";
+    }
+
     private async Task SelectRegionAsync(bool chooseScreen = false)
     {
-        if (busy || checkingEngine || selectingRegion || IsDisposed || Disposing) return;
+        if (busy || checkingEngine || selectingRegion || levelCheckCancellation != null || IsDisposed || Disposing) return;
         selectingRegion = true;
         SetButtons();
         Exception? failure = null;
@@ -159,9 +179,56 @@ public sealed partial class RecorderForm : Form
     {
         if (busy || checkingEngine || session?.State is RecordingState.Recording or RecordingState.Paused or RecordingState.Saving) return;
         var withAudio = audioDevice.SelectedIndex > 0;
-        status.Text = withAudio ? "就绪 · 将同时录制所选声音" : "就绪 · 可直接录制";
+        status.Text = withAudio ? "就绪 · 将使用所选声音设备" : "就绪 · 无声 MP4";
+        levelCheck.Enabled = withAudio && resolvedEngine != null;
+        levelMeter.Value = 0;
+        levelStatus.Text = withAudio ? "点击试音查看电平" : "不采集声音";
+        audioDevice.DropDownWidth = Math.Min(Screen.FromControl(this).WorkingArea.Width,
+            Math.Max(audioDevice.Width, TextRenderer.MeasureText(audioDevice.SelectedItem?.ToString(), audioDevice.Font).Width + 36));
+        toolTip.SetToolTip(audioDevice, withAudio ? audioDevice.SelectedItem?.ToString() : "无声录屏。通过录音设置查找麦克风等声音设备。");
         toolTip.SetToolTip(status, withAudio ? "声音设备：" + audioDevice.SelectedItem : "录制无声 MP4 视频，无需配置额外工具。");
         hints.Text = "Ctrl+F10 暂停/继续  ·  Ctrl+F11 结束  ·  保存为 " + (withAudio ? "MP4 / WMV" : "MP4");
+    }
+
+    private async Task CheckAudioLevelAsync()
+    {
+        if (levelCheckCancellation != null) { levelCheckCancellation.Cancel(); return; }
+        if (busy || checkingEngine || selectingRegion || !optionsGroup.Enabled || resolvedEngine == null ||
+            audioDevice.SelectedIndex <= 0 || audioDevice.SelectedItem is not string source) return;
+        using var stop = new CancellationTokenSource();
+        levelCheckCancellation = stop;
+        SetButtons();
+        levelCheck.Text = "停止试音";
+        levelStatus.Text = "准备试音…";
+        levelMeter.Value = 0;
+        try
+        {
+            var progress = new Progress<int>(db =>
+            {
+                if (IsDisposed || levelCheckCancellation != stop || stop.IsCancellationRequested) return;
+                levelMeter.Value = Math.Clamp((db + 60) * 100 / 60, 0, 100);
+                levelStatus.Text = db <= -60 ? "试音中 · 很轻" : $"试音中 · {db} dB";
+            });
+            var peak = await AudioLevelProbe.MeasureAsync(resolvedEngine, source, progress, stop.Token);
+            if (!IsDisposed) levelStatus.Text = peak <= -60 ? "未检测到明显声音" : $"峰值 {peak} dB";
+        }
+        catch (OperationCanceledException) { if (!IsDisposed) levelStatus.Text = "已停止试音"; }
+        catch (Exception ex)
+        {
+            if (IsDisposed || stop.IsCancellationRequested) return;
+            levelStatus.Text = "试音未完成";
+            MessageBox.Show(this, ex.Message, "试音未完成", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally
+        {
+            levelCheckCancellation = null;
+            if (!IsDisposed)
+            {
+                levelMeter.Value = 0;
+                levelCheck.Text = "试音 5 秒";
+                SetButtons();
+            }
+        }
     }
 
     private async Task ConfigureAudioAsync()
@@ -205,7 +272,7 @@ public sealed partial class RecorderForm : Form
 
     private async Task StartRecordingAsync()
     {
-        if (busy || checkingEngine || selectingRegion || IsDisposed || Disposing) return;
+        if (busy || checkingEngine || selectingRegion || levelCheckCancellation != null || IsDisposed || Disposing) return;
         if (region.Checked && selectedBounds is null)
         {
             await SelectRegionAsync();
@@ -232,7 +299,8 @@ public sealed partial class RecorderForm : Form
             preferences.MinimizeOnStart = minimize.Checked;
             preferences.Save();
             Hide();
-            using (var countdown = new RecordingCountdown(bounds, (int)frameRate.Value, includeCursor.Checked, selectedAudio is not null))
+            using (var countdown = new RecordingCountdown(bounds, (int)frameRate.Value, includeCursor.Checked, selectedAudio is not null,
+                DescribeArea(bounds, region.Checked), selectedAudio))
             {
                 if (countdown.ShowDialog() != DialogResult.OK)
                 {
@@ -335,7 +403,7 @@ public sealed partial class RecorderForm : Form
                 canClose = true;
                 Close();
             }
-            else MessageBox.Show(this, "录像已保存：\n" + output, "屏幕录像机", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            else ShowSavedActions(output);
         }
         catch (Exception ex) { await ReportFailureAsync(ex, retrySaving: saving); }
         finally
@@ -349,6 +417,36 @@ public sealed partial class RecorderForm : Form
             }
             SetButtons();
         }
+    }
+
+    internal void ShowSavedActions(string output)
+    {
+        while (savedActions.Controls.Count > 0) savedActions.Controls[0].Dispose();
+        void AddAction(string text, Action action)
+        {
+            var button = new Button { Margin = new Padding(0, 4, 6, 4), AccessibleName = text };
+            ConfigureRecorderButton(button, text);
+            toolTip.SetToolTip(button, output);
+            button.Click += (_, _) =>
+            {
+                try
+                {
+                    if (!File.Exists(output)) throw new FileNotFoundException("录像已移动或无法访问。\n" + output);
+                    action();
+                }
+                catch (Exception ex) { MessageBox.Show(this, ex.Message, text, MessageBoxButtons.OK, MessageBoxIcon.Information); }
+            };
+            savedActions.Controls.Add(button);
+        }
+        AddAction("播放", () => Process.Start(new ProcessStartInfo(output) { UseShellExecute = true })?.Dispose());
+        AddAction("定位文件", () => Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"),
+            $"/select,\"{output}\"") { UseShellExecute = false })?.Dispose());
+        AddAction("裁剪录像…", () =>
+        {
+            using var editor = new VideoTrimForm(output, preferences);
+            editor.ShowDialog(this);
+        });
+        savedActions.Visible = true;
     }
 
     private string? SelectRecordingPath()
@@ -370,7 +468,7 @@ public sealed partial class RecorderForm : Form
     {
         CloseRecordingOverlays();
         boundary = new RecordingBoundary(bounds);
-        controlBar = new RecordingControlBar(bounds);
+        controlBar = new RecordingControlBar(bounds, DescribeArea(bounds, region.Checked), audioDevice.SelectedIndex > 0);
         controlBar.PauseRequested += () => _ = TogglePauseAsync();
         controlBar.SaveRequested += () => _ = FinishRecordingAsync();
         controlBar.DiscardRequested += () => _ = DiscardRecordingAsync();
@@ -504,9 +602,12 @@ public sealed partial class RecorderForm : Form
     {
         if (IsDisposed) return;
         var active = session?.State is RecordingState.Recording or RecordingState.Paused or RecordingState.Saving;
-        captureGroup.Enabled = optionsGroup.Enabled = !busy && !checkingEngine && !selectingRegion && !active;
-        startButton.Enabled = !busy && !checkingEngine && !selectingRegion && !active;
-        editButton.Enabled = !busy && !checkingEngine && !selectingRegion && !active;
+        bool testing = levelCheckCancellation != null;
+        optionsGroup.Enabled = !busy && !checkingEngine && !selectingRegion && !active;
+        captureGroup.Enabled = startButton.Enabled = editButton.Enabled = optionsGroup.Enabled && !testing;
+        audioDevice.Enabled = extensionButton.Enabled = !testing;
+        savedActions.Enabled = !testing;
+        savedActions.Visible = !active && session?.State == RecordingState.Finished && savedActions.Controls.Count > 0;
         pauseButton.Enabled = !busy && (session?.State == RecordingState.Recording || (session?.State == RecordingState.Paused && session.CanResume));
         stopButton.Enabled = !busy && session?.State is RecordingState.Recording or RecordingState.Paused;
         discardButton.Enabled = stopButton.Enabled;
@@ -519,6 +620,7 @@ public sealed partial class RecorderForm : Form
 
     private async void OnClosing(object? sender, FormClosingEventArgs e)
     {
+        levelCheckCancellation?.Cancel();
         if (canClose) return;
         if (busy || checkingEngine || selectingRegion) { e.Cancel = true; return; }
         if (session?.State is RecordingState.Recording or RecordingState.Paused)
@@ -561,7 +663,7 @@ public sealed partial class RecorderForm : Form
     }
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { timer.Dispose(); toolTip.Dispose(); CloseRecordingOverlays(); }
+        if (disposing) { levelCheckCancellation?.Cancel(); timer.Dispose(); toolTip.Dispose(); CloseRecordingOverlays(); }
         base.Dispose(disposing);
     }
     [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, int key);

@@ -6,6 +6,11 @@ public enum OutputTarget { Editor, Clipboard, File, AutoSave, EditorAndClipboard
 
 public sealed class AppSettings
 {
+    public bool ReviewSelection { get; set; } = true;
+    public bool FollowPointer { get; set; } = true;
+    public bool RememberCaptures { get; set; }
+    public string Theme { get; set; } = "light";
+    public Dictionary<int, Keys> ShortcutOverrides { get; set; } = [];
     public bool IncludeCursor { get; set; }
     public bool CopyAfterCapture { get; set; }
     public bool TopMost { get; set; } = true;
@@ -28,8 +33,10 @@ public sealed class AppSettings
     {
         try
         {
-            if (!File.Exists(ProfilePath)) return new();
+            if (!File.Exists(ProfilePath)) return new() { Output = OutputTarget.Clipboard };
             var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(ProfilePath)) ?? new();
+            settings.ShortcutOverrides ??= [];
+            if (settings.Theme is not ("dark" or "light" or "system")) settings.Theme = "light";
             settings.DelaySeconds = Math.Clamp(settings.DelaySeconds, 0, 30);
             settings.FixedWidth = Math.Clamp(settings.FixedWidth, 1, 20000);
             settings.FixedHeight = Math.Clamp(settings.FixedHeight, 1, 20000);

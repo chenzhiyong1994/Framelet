@@ -4,18 +4,30 @@ namespace Framelet;
 
 internal static class BrandTheme
 {
-    public const string Name = "帧简 Framelet";
-    public const string ShortName = "帧简";
+    public const string Name = "一框 Framelet";
+    public const string ShortName = "一框";
     public const string Wordmark = "FRAMELET";
-    public static readonly Color Background = Color.FromArgb(245, 244, 239);
-    public static readonly Color Surface = Color.White;
-    public static readonly Color Ink = Color.FromArgb(28, 48, 46);
-    public static readonly Color Accent = Color.FromArgb(20, 125, 112);
-    public static readonly Color AccentPale = Color.FromArgb(229, 242, 236);
-    public static readonly Color Muted = Color.FromArgb(115, 129, 123);
-    public static readonly Color Border = Color.FromArgb(217, 225, 219);
-    public static readonly Color Canvas = Color.FromArgb(234, 239, 235);
-    public static readonly Color Coral = Color.FromArgb(229, 119, 97);
+    internal static bool Dark { get; private set; }
+    internal static void Configure(string? mode)
+    {
+        Dark = mode == "dark" || mode == "system" &&
+            Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                "AppsUseLightTheme", 1) is 0;
+    }
+
+    private static Color Tone(int light, int dark) => Color.FromArgb(unchecked((int)0xff000000) | (Dark ? dark : light));
+    public static Color Background => Tone(0xf6f8fc, 0x111827);
+    public static Color Surface => Tone(0xffffff, 0x1d293e);
+    public static Color Ink => Tone(0x111827, 0xf6f8fc);
+    public static Color Accent => Tone(0x2859e8, 0x4273ff);
+    public static Color AccentText => Tone(0x2859e8, 0xa6c4ff);
+    public static Color AccentPale => Tone(0xe5edff, 0x233c6a);
+    public static Color Muted => Tone(0x52647e, 0xb6c5de);
+    public static Color Border => Tone(0xd5dfef, 0x394962);
+    public static Color Canvas => Tone(0xe8edf5, 0x0d1424);
+    public static Color Coral => Tone(0xe33c4b, 0xff7481);
+    public static readonly Color Blue = Color.FromArgb(53, 107, 255);
+    public static readonly Color Mint = Color.FromArgb(38, 198, 160);
 
     public static void Apply(Form form)
     {
@@ -32,8 +44,8 @@ internal static class BrandTheme
         button.FlatAppearance.BorderColor = Border;
         button.BackColor = primary ? Accent : Surface;
         button.ForeColor = primary ? Color.White : Ink;
-        button.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(15, 105, 94) : AccentPale;
-        button.FlatAppearance.MouseDownBackColor = primary ? Ink : Border;
+        button.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(26, 71, 211) : AccentPale;
+        button.FlatAppearance.MouseDownBackColor = primary ? Color.FromArgb(21, 61, 168) : Border;
         button.Cursor = Cursors.Hand;
         button.UseVisualStyleBackColor = false;
         button.Padding = new Padding(6, 0, 6, 0);
@@ -45,20 +57,15 @@ internal static class BrandTheme
         using var g = Graphics.FromImage(bitmap);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.ScaleTransform(size / 32F, size / 32F);
-        using var background = new SolidBrush(Accent);
+        using var background = new SolidBrush(Blue);
         using var shape = Rounded(new Rectangle(1, 1, 30, 30), 7);
         g.FillPath(background, shape);
-        using var pen = new Pen(Background, 2.5F) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
-        g.DrawLines(pen, [new PointF(14, 8), new PointF(8, 8), new PointF(8, 14)]);
-        g.DrawLines(pen, [new PointF(8, 18), new PointF(8, 24), new PointF(14, 24)]);
-        g.DrawLines(pen, [new PointF(18, 24), new PointF(24, 24), new PointF(24, 18)]);
-        using var fold = new SolidBrush(AccentPale);
-        g.FillPolygon(fold, [new PointF(18, 8), new PointF(24, 8), new PointF(24, 14)]);
-        using var ink = new SolidBrush(Ink);
-        using var flap = new GraphicsPath();
-        flap.AddLines([new PointF(18, 8), new PointF(24, 14), new PointF(20, 14)]);
-        flap.AddBezier(20, 14, 18, 14, 18, 14, 18, 12); flap.CloseFigure();
-        g.FillPath(ink, flap);
+        using var pen = new Pen(Color.White, size <= 24 ? 3.4F : 3F)
+        { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+        g.DrawLines(pen, [new PointF(18, 8), new PointF(8, 8), new PointF(8, 18)]);
+        g.DrawLines(pen, [new PointF(14, 24), new PointF(24, 24), new PointF(24, 14)]);
+        pen.Color = Color.FromArgb(139, 255, 221);
+        g.DrawLine(pen, 13, 16, 19, 16);
         return bitmap;
     }
 
@@ -76,6 +83,11 @@ internal static class BrandTheme
     private sealed class FrameletRenderer : ToolStripProfessionalRenderer
     {
         public FrameletRenderer() : base(new FrameletColors()) { RoundedEdges = false; }
+        protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
+        {
+            e.ArrowColor = Ink;
+            base.OnRenderArrow(e);
+        }
         protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
         {
             if (e.ToolStrip is ToolStripDropDown) base.OnRenderToolStripBorder(e);
@@ -85,7 +97,7 @@ internal static class BrandTheme
         private static void PaintButton(ToolStripItemRenderEventArgs e)
         {
             var color = e.Item.BackColor == Accent ? Accent : e.Item.Selected || (e.Item is ToolStripButton b && b.Checked) ? AccentPale : e.Item.BackColor;
-            if (e.Item.Pressed) color = e.Item.BackColor == Accent ? Ink : Border;
+            if (e.Item.Pressed) color = e.Item.BackColor == Accent ? Color.FromArgb(21, 61, 168) : Border;
             if (color == Color.Transparent || color.A == 0) return;
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             using var path = Rounded(new Rectangle(1, 2, Math.Max(4, e.Item.Width - 3), Math.Max(4, e.Item.Height - 5)), 7);

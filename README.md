@@ -1,68 +1,52 @@
 <p align="center"><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
 
-![Framelet — Capture. Annotate. Record.](docs/images/framelet-cover.webp)
+![一框 Framelet · 多屏框选与滚动长图示意](docs/images/framelet-preview-cover.svg)
 
-<h1 align="center">帧简 Framelet</h1>
-<p align="center">把重点，留在画面里。<br>一个轻巧的 Windows 截图、标注与录屏工具。</p>
+<h1 align="center">一框 Framelet</h1>
+<p align="center">从一行，到一整页。<br>一个轻巧的 Windows 截图、标注与录屏工具。</p>
 
 <p align="center">
-  <a href="https://github.com/chenzhiyong1994/Framelet/releases/latest"><img src="https://img.shields.io/github/v/release/chenzhiyong1994/Framelet?style=flat-square&amp;color=147D70&amp;label=release" alt="最新版本"></a>
-  <img src="https://img.shields.io/badge/Windows-x64-1C302E?style=flat-square" alt="Windows x64">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-1C302E?style=flat-square" alt="MIT License"></a>
+  <a href="https://github.com/chenzhiyong1994/Framelet/releases/latest"><img src="https://img.shields.io/github/v/release/chenzhiyong1994/Framelet?style=flat-square&amp;color=2859E8&amp;label=release" alt="最新版本"></a>
+  <img src="https://img.shields.io/badge/Windows-x64-111827?style=flat-square" alt="Windows x64">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-111827?style=flat-square" alt="MIT License"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/chenzhiyong1994/Framelet/releases/latest"><strong>下载 Windows 便携版 ↗</strong></a>
+  <a href="https://github.com/chenzhiyong1994/Framelet/releases/latest"><strong>下载 Windows 正式版 ↗</strong></a>
   &nbsp; · &nbsp; <a href="https://chenzhiyong1994.github.io/Framelet/">浏览项目主页</a>
   &nbsp; · &nbsp; <a href="docs/usage.md">使用指南</a>
 </p>
 
-## 从一个画面，到一句清楚的说明
+## 一框 Framelet · v0.9.0-preview.1
 
-截下需要的部分，标出想说的重点；需要演示操作时，再录一段屏幕。Framelet 把这些日常工作放进一条可贴边收起的小工具栏。
+这是**本地预览版**的使用说明。上方下载入口仍指向 [v0.6.1 正式版](https://github.com/chenzhiyong1994/Framelet/releases/latest)，界面显示原名「帧简」。体验新版请解压预览便携包，打开 `Framelet.exe`，或从下方源码构建。应用界面为中文。
 
-| 选取画面 | 说明重点 | 录下过程 |
-| :--- | :--- | :--- |
-| 框选区域，或点选窗口、显示器。先看清目标，再确认截图。 | 箭头、文字、序号、高亮与马赛克；拖动图片四边、四角即可裁切，支持撤销。 | 选好范围，倒计时后开始；边框、计时和控制条让录制状态清楚可见。 |
+## 先选准，再截图
 
-**解压即用，无声录屏无需配置。** 便携包包含 .NET 运行时，使用 Windows 原生媒体能力生成 H.264 MP4。录音与视频首尾剪辑是需要 FFmpeg 的可选扩展。
+1. 按 `Ctrl+PrtSc`。将鼠标移到目标上，查看屏幕编号、缩放和窗口提示。按 `Tab` 或 `Shift+Tab` 在可识别的原生窗口和子控件间切换，也可以直接跨屏拖框。
+2. 松手后可移动选区、拖动八个控制点。按 `Ctrl+C` 复制、`Ctrl+S` 保存、`E` 标注、`P` 贴图或 `O` 本地识字。`Enter` 使用当前输出设置，新用户默认复制。
+3. 需要截整篇文章时，框住正文栏，按 `L`，**在正文里点一下**，再按 `Enter`。蓝点表示滚动位置，绿框标出画面中检测到的移动范围。请避开目录、评论和浮动按钮。
 
-## v0.6.1，修复自动滚动长截图
+### 滚动途中怎么办
 
-- **自动向下采集。** 框选正文区域，或点选屏幕内需要滚动的内容，随后自动滚动、等待画面稳定并拼接，到底完成。
-- **修复启动即退出。** 控制窗在采集期间保持有效，截图时排除控制窗或临时透明，不再因隐藏模态窗口而中断首帧采集。
-- **减少误停与错拼。** 修复细悬停边框导致文字无法对齐的问题，并检查重复模板中的局部文字差异；无法可靠匹配的画面不会强行加入结果。
-- **随时暂停或完成。** `F8` 暂停/继续，`F9` 完成已采集部分，`Esc` 取消。目标切换、遮挡或移动时停止自动滚动。
-- **小窗口标注不再裁切工具。** 高缩放下工具按钮按可用高度调整，空间不足时可纵向滚动访问全部工具。
+| 场景 | 操作 |
+| --- | --- |
+| 换了显示器，工具栏找不到 | 鼠标移到目标屏，按 `Ctrl+Shift+F12` 召回 |
+| 想从一开始就手动滚 | `Ctrl+Alt+PrtSc` 进入长截图，选择手动模式 |
+| 页面加载慢、焦点改变、无法确认到底 | `F8` 暂停或继续，`F9` 完成已采集部分，`Esc` 取消 |
+| 发现滚错栏或接缝不对 | 暂停后可撤回上一段，滚回预览末段，按 `F6` 采一段。用 `F7` 切换手动与自动 |
 
-验证包含真实浏览器截图回放，以及原生 Windows 滚轮驱动和文字控件采集；浏览器回放不等同于浏览器原生滚轮端到端验收，也不代表所有应用均兼容。[查看验证范围 →](docs/validation.md)
+网页的多个滚动区可能共用一个窗口。请只框要保留的内容，首步检查会比较移动范围与滚动点。目标被遮挡或匹配不可靠时会暂停。隐藏滚动条的页面可能需要按 `F9` 明确结束。[完整使用指南](docs/usage.md)
 
-## 三步开始
+## 截完后继续处理
 
-1. 从 [Releases](https://github.com/chenzhiyong1994/Framelet/releases/latest) 下载 `Framelet-v0.6.1-win-x64.zip`。
-2. 解压到本地文件夹，打开 `Framelet.exe`，无需安装。
-3. 按 `Ctrl+PrtSc` 框选区域，或点击工具栏的录像图标。
-
-截图默认以 **100% 实际大小** 显示。大图可以滚动浏览，也能切换“适合窗口”。应用界面目前为中文；README 与项目主页提供中英文版本。
-
-## 常用快捷键
-
-| 操作 | 快捷键 |
-| :--- | :--- |
-| 框选区域 | `Ctrl+PrtSc` |
-| 点选完整窗口 / 显示器 | `Alt+PrtSc` / `PrtSc` |
-| 展开工具栏 | `Ctrl+Shift+F12` |
-| 打开录像机 | `Ctrl+Shift+F9` |
-| 暂停 / 继续录制 | `Ctrl+F10` |
-| 结束录制，选择保存或放弃 | `Ctrl+F11` |
-
-截图快捷键可在设置中调整；录屏快捷键被占用时，可以使用控制条。[更多操作 →](docs/usage.md)
+- **标注与长图**　直接在主画布加箭头、文字、序号和遮挡。长图可适宽浏览，拖动缩略图定位，导出分段 PNG 或分页 PDF。
+- **录屏**　`Ctrl+Shift+F9` 打开录像机，`Ctrl+F10` 暂停或继续，`Ctrl+F11` 结束。无声 MP4 使用 Windows 媒体组件。可选 FFmpeg 用于录音、视频裁剪及无损 WebP 导出。
+- **偏好与隐私**　可逐项修改快捷键，选择浅色、深色或跟随系统。截图记录默认关闭，开启后仅在本次运行的内存中保留最多 8 张，共 96 MiB。识字依赖本机 Windows OCR 和语言包。
 
 ## 轻巧，也有明确边界
 
-图片可导出为 PNG、JPEG、BMP、GIF、TIFF 和单页 PDF。标注提交为像素，支持会话内撤销；GIF/TIFF 编辑首帧或首页。长截图支持框选区域或点选屏幕后自动滚动、采集与拼接。
-
-录屏需要 Windows 媒体组件。音频采集依赖可选 FFmpeg，真实录音尚未验证；目前没有专用系统声音回环、摄像头叠加或多轨剪辑。屏幕点选已有合成坐标检查，真实混合 DPI 多屏仍待验证。
+跨屏几何已覆盖负坐标、错位排列与混合缩放模拟，真实混合 DPI 双屏仍需验证。浏览器样例的固定栏、独立滚动列和文档正文有回归检查，动态重排、无限加载和受保护内容可能无法连续采集。录屏验证使用合成画面与声音，尚未验证真实麦克风。
 
 [完整功能说明](docs/features.md) · [验证记录](docs/validation.md)
 

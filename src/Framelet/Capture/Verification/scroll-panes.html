@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Independent scrolling panes</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; display: grid; grid-template-columns: 192px 640px 192px;
+       font: 15px/22px Arial, sans-serif; color: #1b2e3d; }
+header { height: 56px; padding: 17px 16px; background: #20364b; color: white; font-weight: bold; }
+main header { position: relative; background: #173046; }
+#badge { width: 16px; height: 16px; position: absolute; top: 20px; right: 28px; background: #fbb842; }
+#badge.live { background: #38bfb3; }
+.pane { height: 512px; overflow-y: scroll; scrollbar-width: none; }
+aside .pane { height: 552px; background: #eef1f4; }
+aside p { margin: 0; padding: 10px 14px; border-bottom: 1px solid #d2dae2; }
+article { padding: 14px 18px; border-left: 4px solid #127e73; border-right: 4px solid #7492ae;
+          border-bottom: 1px solid #bdcdd6; }
+article:nth-child(odd) { background: #eef7f7; border-color: #347f98; }
+article b { display: block; font: bold 18px/24px Arial; margin-bottom: 6px; }
+footer { height: 40px; background: #d5e9eb; padding: 9px 20px; }
+.expanded #body { overflow: visible; height: auto; }
+</style>
+<aside><header>Outline</header><div class="pane" id="outline"></div></aside>
+<main><header>Field notes &nbsp; / &nbsp; Route summary &nbsp; / &nbsp; Review<i id="badge"></i></header>
+<div class="pane" id="body"></div><footer>End of viewport · Fixed document controls</footer></main>
+<aside><header>Review comments</header><div class="pane" id="comments"></div></aside>
+<script>
+const body = document.querySelector("#body");
+for (let n = 1; n <= 12; n++) {
+    const article = document.createElement("article");
+    article.innerHTML = '<b>Station ' + String(n).padStart(2, "0") + ' · Route log</b>' +
+        'Check the observation number and read every line before moving to the next stop.<br>' +
+        'Record ' + (n * 739 + 183) + ' · Altitude ' + (n * 113 + 526) + ' m · Marker ' + n + ' of 12.';
+    article.style.paddingBottom = (14 + n % 3 * 8) + "px";
+    body.append(article);
+}
+for (let n = 1; n <= 25; n++) {
+    const entry = document.createElement("p");
+    entry.textContent = 'Section ' + n;
+    document.querySelector("#outline").append(entry);
+    const review = document.createElement("p");
+    review.innerHTML = 'Comment ' + n + '<br>Check marker ' + (n * 51 + 193) + '.';
+    review.style.paddingBottom = (10 + n % 4 * 4) + "px";
+    document.querySelector("#comments").append(review);
+}
+</script>
+</html>

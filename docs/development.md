@@ -23,13 +23,13 @@ python -m http.server 8768 --bind 127.0.0.1 --directory docs
 ./scripts/build.ps1 -DotnetPath '<SDK>/dotnet.exe' -Publish
 
 # 已有发布文件时，选择新的空目录
-./scripts/build.ps1 -DotnetPath '<SDK>/dotnet.exe' -Publish -PublishDirectory dist/Framelet-0.6.1
+./scripts/build.ps1 -DotnetPath '<SDK>/dotnet.exe' -Publish -PublishDirectory dist/Framelet-v0.9.0-preview.1-win-x64
 
 # 图像、配置、格式、原生 MP4 编码和捕捉/拼接检查
 ./scripts/test.ps1 -DotnetPath '<SDK>/dotnet.exe'
 
-# 额外执行可选 FFmpeg 编码、暂停恢复、合并与裁剪检查
-./scripts/test.ps1 -DotnetPath '<SDK>/dotnet.exe' -WithRecording
+# 额外执行 FFmpeg 编码、暂停恢复、合并、裁剪、无损 WebP 和本地 OCR 检查
+./scripts/test.ps1 -DotnetPath '<SDK>/dotnet.exe' -WithRecording -WithOcr
 
 # 可选真实滚轮与桌面采集检查，会打开自有验证窗并短暂控制鼠标
 dotnet run --project src/Framelet/Capture/Verification/CaptureChecks.csproj -c Release -- --native-scroll
@@ -42,6 +42,8 @@ dotnet run --project src/Framelet/Capture/Verification/CaptureChecks.csproj -c R
 ```
 
 SDK 已在 `PATH` 中时可以省略 `-DotnetPath`，也可以设置 `DOTNET_EXE`。发布目录必须为空，脚本会复制当前 README、文档、品牌素材及运行时许可；已有文件时用 `-PublishDirectory` 选择新目录，避免旧文件混入。默认自检包含原生 MP4 编码；录屏自检使用合成画面，不采集桌面或麦克风。应用自检报告写入 `artifacts/self-tests/results.json`；这些检查不等同于所有桌面交互都已验证，人工验证记录见 [验证说明](validation.md)。
+
+默认检查还会离线回放 `BrowserPanes` 的三栏网页，核对中栏正文、固定栏、独立评论滚动与展开整页参照。用装有 Playwright 和 Edge 的 Python 环境运行 `python src/Framelet/Capture/Verification/record-scroll-panes.py --output output/panes-new` 可重新采集样本，输出目录须为空。对照参考图、DOM 位移和配置再更新样本。回放没有发送系统滚轮。详细约束见源码目录中的 `src/Framelet/Capture/README.md`。
 
 如果后台终端启动的原生滚动测试无法置前，可构建独立桌面入口，打开后点击 **Start native checks**。测试目标必须是自有验证窗；窗口被遮挡或目标 HWND 不符时会失败，不向其他应用滚动。
 
@@ -63,7 +65,8 @@ dotnet publish src/Framelet/Capture/Verification/CaptureChecks.csproj -c Release
 | `--fixture` | 打开供人工捕捉验证使用的样例窗口 |
 | `--self-test` | 运行应用自检后退出 |
 | `--output 输出目录` | 指定自检产物目录，与 `--self-test` 配合 |
-| `--with-recording` | 在应用自检中增加 FFmpeg 编码与裁剪检查 |
+| `--with-recording` | 在应用自检中增加 FFmpeg 编码、裁剪与无损 WebP 检查，需含 libwebp 的 FFmpeg |
+| `--with-ocr` | 启用本地识字实测，使用 Windows PowerShell 和系统 OCR 语言包，输入为合成的测试文字 |
 
 品牌色、标志和界面原则见 [品牌说明](brand.md)。日常操作和默认输出位置见 [使用指南](usage.md)。
 

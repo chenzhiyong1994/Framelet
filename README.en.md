@@ -1,68 +1,52 @@
 <p align="center"><a href="README.md">简体中文</a> · <strong>English</strong></p>
 
-![Framelet — Capture. Annotate. Record.](docs/images/framelet-cover.webp)
+![Framelet · A preview of multi-display selection and scrolling capture](docs/images/framelet-preview-cover.svg)
 
 <h1 align="center">Framelet</h1>
-<p align="center">Keep the part that matters.<br>A small Windows tool for screenshots, annotations, and screen recordings.</p>
+<p align="center">From one line to a whole page.<br>A small Windows tool for screenshots, annotations, and screen recordings.</p>
 
 <p align="center">
-  <a href="https://github.com/chenzhiyong1994/Framelet/releases/latest"><img src="https://img.shields.io/github/v/release/chenzhiyong1994/Framelet?style=flat-square&amp;color=147D70&amp;label=release" alt="Latest release"></a>
-  <img src="https://img.shields.io/badge/Windows-x64-1C302E?style=flat-square" alt="Windows x64">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-1C302E?style=flat-square" alt="MIT License"></a>
+  <a href="https://github.com/chenzhiyong1994/Framelet/releases/latest"><img src="https://img.shields.io/github/v/release/chenzhiyong1994/Framelet?style=flat-square&amp;color=2859E8&amp;label=release" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/Windows-x64-111827?style=flat-square" alt="Windows x64">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-111827?style=flat-square" alt="MIT License"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/chenzhiyong1994/Framelet/releases/latest"><strong>Download for Windows ↗</strong></a>
+  <a href="https://github.com/chenzhiyong1994/Framelet/releases/latest"><strong>Download stable for Windows ↗</strong></a>
   &nbsp; · &nbsp; <a href="https://chenzhiyong1994.github.io/Framelet/en.html">Explore the website</a>
   &nbsp; · &nbsp; <a href="docs/usage.md">User guide (中文)</a>
 </p>
 
-## A clear picture. A clearer explanation.
+## Framelet · v0.9.0-preview.1
 
-Capture the part you need, mark what matters, or record a short walkthrough. Framelet keeps these everyday tasks in a compact toolbar that folds away at the edge of your screen.
+This guide covers the **local preview**. The download above still links to [stable v0.6.1](https://github.com/chenzhiyong1994/Framelet/releases/latest), which uses the previous Chinese name 帧简. To try the preview, unzip the preview package and open `Framelet.exe`, or build from source below. The app UI is in Chinese.
 
-| Capture | Annotate | Record |
-| :--- | :--- | :--- |
-| Drag a region or point to a window or monitor. Check your target before capturing. | Add arrows, text, numbered steps, highlights, or pixelation. Drag any image edge or corner to crop, with undo. | Choose an area and start after a countdown. A visible boundary, timer, and control bar show the recording state. |
+## Select a target and capture
 
-**Unzip and run. Silent recording needs no setup.** The portable package includes the .NET runtime and uses Windows media services to create H.264 MP4 files. Audio capture and video trimming are optional extensions that require FFmpeg.
+1. Press `Ctrl+PrtSc`. Check the monitor number, display scale and window hint. Cycle through detected native windows and controls with `Tab` or `Shift+Tab`, or drag a region across displays.
+2. Move or resize the selection with its eight handles. Use `Ctrl+C` to copy, `Ctrl+S` to save, `E` to annotate, `P` to pin, or `O` for local text recognition. `Enter` uses your current output choice. New profiles default to the clipboard.
+3. For an article, select the body column, press `L`, **click inside the body**, then press `Enter`. A blue dot marks the scroll point. The green outline shows where motion was detected. Avoid sidebars and floating controls.
 
-## v0.6.1: scrolling capture fixes
+### While scrolling
 
-- **Capture downward automatically.** Select a content region, or click the content to scroll on a selected screen. Framelet scrolls, waits for stable frames, stitches them, and finishes at the bottom.
-- **Fix capture exiting at startup.** The control window stays alive during capture. It is excluded from screenshots or made temporarily transparent, instead of hiding the modal window and ending capture before the first frame.
-- **Reduce false stops and incorrect matches.** Thin hover borders no longer prevent otherwise matching text from aligning. Local text checks detect differences within repeated layouts; frames without a reliable match are not appended.
-- **Pause or finish when needed.** Use `F8` to pause or resume, `F9` to finish the captured portion, and `Esc` to cancel. Automatic scrolling stops if the target changes, becomes obstructed, or moves.
-- **Keep annotation tools reachable in small windows.** At higher scales, tool buttons adapt to the available height and scroll vertically when space is insufficient.
+| Situation | Action |
+| --- | --- |
+| Toolbar is on another display | Move the pointer to the desired screen and press `Ctrl+Shift+F12` |
+| Prefer to scroll manually from the start | Press `Ctrl+Alt+PrtSc` and choose manual mode |
+| Content is loading, focus changed or the bottom is unclear | `F8` pauses or resumes, `F9` keeps accepted content, `Esc` cancels |
+| Wrong pane or seam | Pause, undo the last segment if needed, return to the end of the preview and press `F6` to sample once. Switch modes with `F7` |
 
-Validation includes replaying real browser screenshots and capturing native Windows controls with actual mouse-wheel input. Browser replay is not an end-to-end browser wheel test, and does not establish compatibility with every application. [Validation scope (中文) →](docs/validation.md)
+Web panes may share a single window. Select just the column you want. Framelet checks the moving region against the point you selected and pauses when the target is obstructed or alignment is uncertain. Pages with hidden scrollbars may need `F9` to finish. [User guide (中文)](docs/usage.md)
 
-## Get started
+## After capture
 
-1. Download `Framelet-v0.6.1-win-x64.zip` from [Releases](https://github.com/chenzhiyong1994/Framelet/releases/latest).
-2. Extract it to a local folder and open `Framelet.exe`. No installer needed.
-3. Press `Ctrl+PrtSc` to select a region, or use the recording icon on the toolbar.
+- **Annotate and export** on the main canvas with arrows, text, numbered steps and solid redaction. Fit tall images to width, drag the overview to navigate, then export PNG slices or a multipage PDF.
+- **Record** with `Ctrl+Shift+F9`, pause or resume with `Ctrl+F10`, and finish with `Ctrl+F11`. Silent MP4 uses Windows media components. Optional FFmpeg enables audio recording, video trimming and lossless WebP export.
+- **Preferences and privacy** include per-action shortcuts, light, dark and system themes. Optional history stays in memory for this run, up to eight captures and 96 MiB in total. Text recognition uses local Windows OCR and installed language packs.
 
-Screenshots open at **100% actual size**. Scroll larger images or switch to Fit to Window. The application UI is currently in Chinese; the README and website are available in Chinese and English.
+## Scope and validation
 
-## Everyday shortcuts
-
-| Action | Shortcut |
-| :--- | :--- |
-| Select a region | `Ctrl+PrtSc` |
-| Pick a full window / monitor | `Alt+PrtSc` / `PrtSc` |
-| Show the toolbar | `Ctrl+Shift+F12` |
-| Open the recorder | `Ctrl+Shift+F9` |
-| Pause / resume recording | `Ctrl+F10` |
-| Finish recording and choose Save or Discard | `Ctrl+F11` |
-
-Screenshot shortcuts can be changed in Settings. If a recording shortcut is in use by another app, use the control bar. [More controls (中文) →](docs/usage.md)
-
-## Small scope, clear boundaries
-
-Export images as PNG, JPEG, BMP, GIF, TIFF, or a single-page PDF. Annotations become pixels and can be undone within the editing session. GIF/TIFF editing uses the first frame or page. Scrolling capture automatically scrolls, captures, and stitches a selected region or screen.
-
-Screen recording requires Windows media components. Audio capture needs optional FFmpeg and has not been verified with a real audio source. Dedicated system-audio loopback, webcam overlays, and multitrack editing are not included. Monitor selection has synthetic coordinate checks; physical mixed-DPI multi-monitor setups still need validation.
+Tests simulate negative coordinates, offset screens and mixed scaling. Physical mixed-DPI displays still need testing. Browser fixtures cover fixed bars, independently scrolling columns and document content. Dynamic layout, infinite feeds and protected content may interrupt capture. Recording tests use synthetic frames and audio. A real microphone has yet to be verified.
 
 [Feature reference (中文)](docs/features.md) · [Validation record (中文)](docs/validation.md)
 

@@ -15,6 +15,14 @@ internal static class EditorIcons
         using var brush = new SolidBrush(color);
         switch (name)
         {
+            case "redact":
+                g.FillRectangle(brush, 2, 8, 20, 8);
+                g.DrawLine(pen, 4, 4, 14, 4); g.DrawLine(pen, 4, 20, 18, 20); break;
+            case "fitWidth":
+                g.DrawLine(pen, 3, 5, 3, 19); g.DrawLine(pen, 21, 5, 21, 19); g.DrawLine(pen, 6, 12, 18, 12);
+                g.DrawLines(pen, [new(9, 9), new(6, 12), new(9, 15)]); g.DrawLines(pen, [new(15, 9), new(18, 12), new(15, 15)]); break;
+            case "fit":
+                g.DrawRectangle(pen, 3, 4, 18, 16); g.DrawRectangle(pen, 7, 8, 10, 8); break;
             case "open":
                 g.DrawLines(pen, [new(3, 18), new(3, 5), new(9, 5), new(12, 8), new(21, 8), new(21, 11)]);
                 g.DrawPolygon(pen, [new(3, 20), new(6, 11), new(22, 11), new(19, 20)]); break;

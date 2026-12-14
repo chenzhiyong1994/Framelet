@@ -15,7 +15,98 @@ internal static class ScrollingCaptureChecks
         CheckPauseAndResume();
         CheckFinishIncludesPendingFrame();
         CheckCancellation();
+        CheckWrongPane();
+        CheckManual();
+        CheckEndEvidence();
         return checks;
+    }
+
+    private static void CheckWrongPane()
+    {
+        using var document = MakeDocument(112, 300, 829);
+        using var first = new Bitmap(320, 180);
+        using var next = new Bitmap(320, 180);
+        using (var g = Graphics.FromImage(first)) g.DrawImageUnscaled(document, 200, 0);
+        using (var g = Graphics.FromImage(next)) g.DrawImageUnscaled(document, 200, -60);
+        var movement = ScrollMotion.Measure(first, next, new ScrollFrameMatch(ScrollMatchStatus.Matched, 60));
+        Verify(!ScrollMotion.IsSamePane(Rectangle.Empty, movement, new Point(30, 90), first.Size),
+            "motion in another pane of one window is rejected before commit");
+        Verify(ScrollMotion.IsSamePane(Rectangle.Empty, movement, new Point(240, 90), first.Size),
+            "the active pane can be explicitly selected");
+        Verify(!ScrollMotion.IsSamePane(movement, new Rectangle(0, 0, 320, 180), new Point(240, 90), first.Size),
+            "changing from a narrow nested pane to the parent is rejected");
+        Verify(!ScrollMotion.IsSamePane(new Rectangle(0, 360, 320, 150), new Rectangle(0, 0, 320, 850),
+            new Point(240, 430), new Size(320, 850)), "same-width parent cannot take over after child reaches bottom");
+        Verify(!ScrollMotion.IsSamePane(Rectangle.Empty, Rectangle.Empty, Point.Empty, first.Size),
+            "no measurable motion does not authorize an automatic second step");
+        int inputs = 0;
+        using var window = new ScrollingCaptureWindow(new Rectangle(Point.Empty, first.Size),
+            () => new Bitmap(inputs == 0 ? first : next), () => null, () => { inputs++; return null; },
+            sampleDelay: 1, targetPoint: new Point(30, 90));
+        Show(window, () =>
+        {
+            if (window.IsRunning || inputs == 0) return;
+            Verify(window.StatusText.Contains("偏离") && inputs == 1 && window.AcceptedFrames == 1,
+                "wrong pane stops after one probe; no secondary input or unverified append");
+            window.RequestFinish();
+        });
+        using var accepted = TakeResult(window);
+        PixelsEqual(accepted, first, "rejected pane leaves the original unchanged");
+    }
+
+    private static void CheckEndEvidence()
+    {
+        using var doc = MakeDocument(118, 240, 441);
+        int attempts = 0;
+        using (var atBottom = new ScrollingCaptureWindow(new Rectangle(0, 0, 118, 180),
+            () => Frame(doc, 60, 180), () => null, () => { attempts++; return null; },
+            sampleDelay: 1, endEvidence: () => true))
+        {
+            Show(atBottom, () =>
+            {
+                if (atBottom.IsRunning || atBottom.AcceptedFrames == 0) return;
+                Verify(attempts == 0, "no wheel can leak to a parent when the selected pane starts at its end");
+                atBottom.RequestFinish();
+            });
+            using var first = TakeResult(atBottom);
+            Verify(first.Height == 180, "initial end retains the first viewport");
+        }
+        foreach (bool hasPosition in new[] { true, false })
+        {
+            int calls = 0;
+            bool paused = false;
+            using var window = new ScrollingCaptureWindow(new Rectangle(0, 0, 118, 180),
+                () => Frame(doc, calls == 0 ? 0 : 60, 180), () => null, () => { calls++; return null; },
+                sampleDelay: 1, endEvidence: () => hasPosition && calls >= 1);
+            Show(window, () =>
+            {
+                if (window.IsRunning || calls == 0 || window.DialogResult == DialogResult.OK) return;
+                paused = true;
+                Verify(window.StatusText.Contains("尚未确认"), "unknown bottom requires explicit confirmation");
+                window.RequestFinish();
+            });
+            Verify(paused != hasPosition && calls == (hasPosition ? 1 : 2),
+                "end evidence prevents wheel propagation; unknown bottom only gets passive resampling");
+            using var image = TakeResult(window);
+            PixelsEqual(image, doc, "end confirmation keeps all content");
+        }
+    }
+
+    private static void CheckManual()
+    {
+        using var doc = MakeDocument(100, 240, 773);
+        int inputs = 0, offset = 0;
+        using var window = new ScrollingCaptureWindow(new Rectangle(0, 0, 100, 180),
+            () => Frame(doc, offset, 180), () => null, () => { inputs++; return null; }, sampleDelay: 1);
+        window.Shown += (_, _) => window.SetManual(true);
+        Show(window, () =>
+        {
+            if (window.AcceptedFrames == 1) offset = 60;
+            if (window.AcceptedFrames == 2) window.RequestFinish();
+        });
+        Verify(inputs == 0 && window.AcceptedFrames == 2, "manual mode never sends a wheel event");
+        using var image = TakeResult(window);
+        PixelsEqual(image, doc, "manual scrolling keeps each content row exactly once");
     }
 
     private static void CheckAutomaticCompletion()

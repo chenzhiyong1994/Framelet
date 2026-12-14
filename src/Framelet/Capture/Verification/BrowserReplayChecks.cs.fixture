@@ -45,6 +45,10 @@ internal static class BrowserReplayChecks
                 }
                 var appended = session.Append(frames[index]);
                 Verify(appended.Status == ScrollMatchStatus.Matched, manifest.Frames[index].Name + " appends as genuine new content");
+                Verify(session.SuggestedRightTrim == (index == 0 ? 0 : 15),
+                    "only a verified moving scrollbar produces a right-edge trim suggestion");
+                Verify(session.ScrollbarAtEnd == (index == frames.Count - 1),
+                    "scrollbar reaches the end only on the last recorded frame");
             }
             int expectedHeight = checked(manifest.ViewportHeight + manifest.Frames[^1].Offset - manifest.Frames[0].Offset);
             Verify(session.Width == manifest.ViewportWidth && session.Height == expectedHeight,
@@ -52,7 +56,22 @@ internal static class BrowserReplayChecks
             Verify(session.FrameCount == frames.Count, "direct browser replay accepts every recorded frame");
             using var expected = session.ToBitmap();
             CheckFullPageReference(root, expected, Verify);
+            using (var reference = new Bitmap(Path.Combine(root, "reference.png")))
+                Verify(session.Width - session.SuggestedRightTrim == reference.Width && expected.Width == session.Width,
+                    "suggested trimmed width matches the independent page and original pixels remain available");
+            using (var trimmed = session.ToBitmap(session.SuggestedRightTrim))
+            {
+                var kept = new Rectangle(0, 0, expected.Width - session.SuggestedRightTrim, expected.Height);
+                Verify(trimmed.Size == kept.Size && PixelDifference(expected, trimmed, kept) == null,
+                    "explicit trimming removes only the scrollbar without resampling the document");
+            }
+            Verify(session.UndoLast() && !session.ScrollbarAtEnd && session.SuggestedRightTrim == 15,
+                "undo restores the preceding scrollbar position");
+            Verify(session.Append(frames[^1]).Status == ScrollMatchStatus.Matched && session.ScrollbarAtEnd,
+                "resuming after undo observes the scrollbar end again");
+            CheckChangingHeader(root, frames, manifest, Verify);
             CheckController(frames, manifest, expected, Verify);
+            CheckPanes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "BrowserPanes"), Verify);
             string artifacts = Path.Combine(Directory.GetCurrentDirectory(), "artifacts", "scroll-browser");
             Directory.CreateDirectory(artifacts);
             expected.Save(Path.Combine(artifacts, "replay-result.png"), ImageFormat.Png);
@@ -67,6 +86,95 @@ internal static class BrowserReplayChecks
         {
             if (!condition) throw new InvalidOperationException("Browser replay check failed: " + name);
             checks++;
+        }
+    }
+
+    private static void CheckChangingHeader(string root, IReadOnlyList<Bitmap> frames, ReplayManifest manifest,
+        Action<bool, string> verify)
+    {
+        using var session = new ScrollCaptureSession();
+        for (int index = 0; index < frames.Count; index++)
+        {
+            using var frame = (Bitmap)frames[index].Clone();
+            if (index % 2 == 1)
+            {
+                using (var graphics = Graphics.FromImage(frame)) graphics.FillRectangle(Brushes.Red, 1800, 20, 16, 16);
+                verify(ImageStitcher.AreEquivalent(frames[index], frame), "an isolated badge may blink on a steady header");
+            }
+            int expected = index == 0 ? 0 : manifest.Frames[index].Offset - manifest.Frames[index - 1].Offset;
+            var match = session.Append(frame);
+            verify(match.Status == ScrollMatchStatus.Matched && match.VerticalShift == expected,
+                $"changing header retains DOM offset {expected} at frame {index}: {match}");
+        }
+        using var result = session.ToBitmap();
+        CheckFullPageReference(root, result, verify);
+        using var shortRun = new ScrollCaptureSession();
+        shortRun.Append(frames[^2]);
+        shortRun.Append(frames[^1]);
+        verify(shortRun.SuggestedRightTrim == 15 && !shortRun.ScrollbarAtEnd,
+            "a scrollbar near the bottom without an observed starting margin cannot prove the end");
+    }
+
+    private static void CheckPanes(string root, Action<bool, string> verify)
+    {
+        var manifest = JsonSerializer.Deserialize<ReplayManifest>(File.ReadAllText(Path.Combine(root, "manifest.json")),
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+            ?? throw new InvalidDataException("Missing multi-pane manifest.");
+        var pane = manifest.Pane ?? throw new InvalidDataException("Missing document pane bounds.");
+        var bounds = new Rectangle(pane.X, pane.Y, pane.Width, pane.Height);
+        var size = new Size(manifest.ViewportWidth, manifest.ViewportHeight);
+        var anchor = new Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
+        verify(manifest.Frames.Count >= 3 && manifest.Frames[0].Offset == 0 && manifest.SideShift > 0,
+            "multi-pane replay starts at the top and includes a separate comment scroll");
+        using var whole = new ScrollCaptureSession();
+        using var selected = new ScrollCaptureSession();
+        Rectangle previousMotion = Rectangle.Empty;
+        for (int index = 0; index < manifest.Frames.Count; index++)
+        {
+            var entry = manifest.Frames[index];
+            verify(entry.Name == $"frame-{index:00}.png", "multi-pane frame sequence is contiguous");
+            using var frame = new Bitmap(Path.Combine(root, entry.Name));
+            verify(frame.Size == size, "the browser viewport did not change");
+            int delta = index == 0 ? 0 : entry.Offset - manifest.Frames[index - 1].Offset;
+            var result = whole.Append(frame, match =>
+            {
+                var motion = ScrollMotion.Measure(whole.LastFrame!, frame, match);
+                verify(!motion.IsEmpty && motion.Left >= bounds.Left && motion.Right <= bounds.Right,
+                    $"motion stays inside the DOM document pane: {motion}");
+                bool accepted = ScrollMotion.IsSamePane(previousMotion, motion, anchor, size);
+                previousMotion = motion;
+                return accepted;
+            });
+            verify(result.Status == ScrollMatchStatus.Matched && result.VerticalShift == delta,
+                $"full browser frame {index} recovers the DOM shift {delta}: {result}");
+            using var crop = frame.Clone(bounds, PixelFormat.Format32bppArgb);
+            var part = selected.Append(crop);
+            verify(part.Status == ScrollMatchStatus.Matched && part.VerticalShift == delta,
+                $"selected document frame {index} recovers the DOM shift {delta}: {part}");
+            if (index != 1) continue;
+            using var comments = new Bitmap(Path.Combine(root, "other-pane.png"));
+            bool inspected = false;
+            var wrong = whole.Append(comments, match =>
+            {
+                inspected = true;
+                verify(match.VerticalShift == manifest.SideShift, "comment pane has its own genuine DOM displacement");
+                var motion = ScrollMotion.Measure(whole.LastFrame!, comments, match);
+                verify(!motion.IsEmpty && motion.Left >= bounds.Right, "only the right comment pane moved");
+                return ScrollMotion.IsSamePane(previousMotion, motion, anchor, size);
+            });
+            verify(inspected && wrong.Status == ScrollMatchStatus.Unmatched && whole.FrameCount == 2 && whole.CanUndo,
+                "a genuine shift in the wrong pane is rejected without losing the document or its undo state");
+        }
+        using var reference = new Bitmap(Path.Combine(root, "reference.png"));
+        using var document = selected.ToBitmap();
+        using var full = whole.ToBitmap();
+        using var center = full.Clone(new Rectangle(bounds.Location, document.Size), PixelFormat.Format32bppArgb);
+        verify(document.Size == reference.Size && document.Height == bounds.Height + manifest.Frames[^1].Offset,
+            "the final pane covers the complete height of the independently expanded document");
+        foreach (var image in new[] { document, center })
+        {
+            string? difference = PixelDifference(reference, image, new Rectangle(Point.Empty, reference.Size));
+            verify(difference == null, "independent full document preserves every pixel, including fixed controls and edges: " + difference);
         }
     }
 
@@ -177,6 +285,8 @@ internal static class BrowserReplayChecks
     {
         public int ViewportWidth { get; set; }
         public int ViewportHeight { get; set; }
+        public ReferenceRegion? Pane { get; set; }
+        public int SideShift { get; set; }
         public List<ReplayFrame> Frames { get; set; } = [];
     }
 

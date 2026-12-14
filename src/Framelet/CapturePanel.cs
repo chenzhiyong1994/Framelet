@@ -1,10 +1,9 @@
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
-using System.Drawing.Printing;
 
 namespace Framelet;
 
-public sealed class CapturePanel : Form
+public sealed partial class CapturePanel : Form
 {
     private readonly AppSettings settings;
     private readonly NotifyIcon tray;
@@ -32,7 +31,7 @@ public sealed class CapturePanel : Form
     private readonly System.Windows.Forms.Timer dockTimer = new() { Interval = 100 };
     private readonly ToolTip panelTip = new();
     private int Px(int value) => (int)Math.Round(value * DeviceDpi / 96d);
-    private Size ExpandedSize => new(Px(408), Px(68));
+    private Size ExpandedSize => new(Px(408), Px(50));
     public static readonly (CaptureMode Mode, string Name, string Icon, string Shortcut, uint Modifiers)[] Captures =
     [
         (CaptureMode.ActiveWindow, "点选窗口截图", "active", "Alt+PrtSc", 1),
@@ -57,43 +56,63 @@ public sealed class CapturePanel : Form
         ShowInTaskbar = true;
         TopMost = settings.TopMost;
         StartPosition = FormStartPosition.Manual;
-        ClientSize = new Size(408, 68);
+        ClientSize = new Size(408, 50);
         DoubleBuffered = true;
         Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? SystemIcons.Application;
-        launchStrip = CreateToolbar(new Point(5, 31), new Size(282, 30));
-        var open = CreateIconMenu("打开图像", "open", "打开图像、从剪贴板打开或新建图像");
-        open.DropDownOpening += (_, _) =>
+        AccessibleName = "一框截图与录屏工具栏";
+        launchStrip = CreateToolbar(new Point(45, 8), new Size(251, 35));
+        var capture = AddButton(launchStrip, "截图", "rect", async () => await CaptureAsync(CaptureMode.Rectangle),
+            CaptureShortcut(CaptureMode.Rectangle), Color.White);
+        capture.Tag = CaptureMode.Rectangle;
+        capture.DisplayStyle = ToolStripItemDisplayStyle.ImageAndText;
+        capture.ForeColor = Color.White;
+        capture.BackColor = BrandTheme.Accent;
+        capture.Size = new Size(72, 34);
+        var modes = new ToolStripDropDownButton { Text = "选择截图方式", DisplayStyle = ToolStripItemDisplayStyle.None,
+            ShowDropDownArrow = true, AutoSize = false, Size = new Size(22, 34), Padding = Padding.Empty, Margin = Padding.Empty,
+            ToolTipText = "其他截图方式", AccessibleName = "其他截图方式", AutoToolTip = false };
+        modes.DropDownOpening += (_, _) =>
         {
-            ClearMenu(open.DropDownItems);
-            open.DropDownItems.Add(new ToolStripMenuItem("打开图像…", PanelIcons.Create("open"), (_, _) => OpenFiles()));
-            open.DropDownItems.Add(new ToolStripMenuItem("从剪贴板打开", PanelIcons.Create("clipboard"), (_, _) => PasteImage()));
-            open.DropDownItems.Add(new ToolStripMenuItem("新建图像…", null, (_, _) => OpenBlank()));
+            ClearMenu(modes.DropDownItems);
+            foreach (var entry in Captures)
+            {
+                var mode = entry.Mode;
+                modes.DropDownItems.Add(new ToolStripMenuItem(entry.Name, PanelIcons.Create(entry.Icon),
+                    async (_, _) => await CaptureAsync(mode)) { ShortcutKeyDisplayString = CaptureShortcut(mode) });
+            }
         };
-        launchStrip.Items.Add(open);
-        launchStrip.Items.Add(new ToolStripSeparator { AutoSize = false, Size = new Size(6, 30), Margin = Padding.Empty });
-        foreach (var entry in Captures)
-        {
-            var mode = entry.Mode;
-            AddButton(launchStrip, entry.Name, entry.Icon, async () => await CaptureAsync(mode), CaptureShortcut(mode)).Tag = mode;
-        }
-        Controls.Add(launchStrip);
-        strip = CreateToolbar(new Point(291, 31), new Size(108, 30));
-        var recordButton = AddButton(strip, "屏幕录像机", "record", OpenRecorder, settings.EnableHotkeys ? "Ctrl+Shift+F9" : "", BrandTheme.Coral);
+        launchStrip.Items.Add(modes);
+        var scroll = AddButton(launchStrip, "长截图", "scroll", async () => await CaptureAsync(CaptureMode.Scrolling),
+            CaptureShortcut(CaptureMode.Scrolling), BrandTheme.AccentText);
+        scroll.Tag = CaptureMode.Scrolling;
+        scroll.DisplayStyle = ToolStripItemDisplayStyle.ImageAndText;
+        scroll.Size = new Size(84, 34);
+        var recordButton = AddButton(launchStrip, "录屏", "record", OpenRecorder, "", BrandTheme.Coral);
+        recordButton.DisplayStyle = ToolStripItemDisplayStyle.ImageAndText;
+        recordButton.Size = new Size(70, 34);
         recordButton.Tag = "recorder";
-        strip.Items.Add(new ToolStripSeparator { AutoSize = false, Size = new Size(6, 30), Margin = Padding.Empty });
-        output = CreateIconMenu("输出目标", "editor", "截图输出位置与捕捉选项");
+        Controls.Add(launchStrip);
+        strip = CreateToolbar(new Point(300, 10), new Size(76, 32));
+        output = CreateIconMenu("输出目标", "editor", "输出目标与捕捉选项");
         output.DropDownOpening += (_, _) => BuildOutputMenu();
         strip.Items.Add(output);
-        var options = CreateIconMenu("设置和辅助工具", "settings", "设置、图像与辅助工具");
+        var options = CreateIconMenu("设置和辅助工具", "settings", "更多操作与设置");
         options.DropDownOpening += (_, _) => { ClearMenu(options.DropDownItems); foreach (var item in BuildOptionsItems()) options.DropDownItems.Add(item); };
         strip.Items.Add(options);
         Controls.Add(strip);
-        foreach (var entry in new[] { ("−", "收起为图标", 54, (Action)CollapsePanel), ("×", "退出帧简", 30, (Action)RequestExit) })
+        var minimize = new Button { Text = "−", AccessibleName = "收起为图标", Bounds = new Rectangle(378, 11, 24, 28),
+            FlatStyle = FlatStyle.Flat, BackColor = BrandTheme.Background, ForeColor = BrandTheme.Muted, Cursor = Cursors.Hand };
+        minimize.FlatAppearance.BorderSize = 0;
+        minimize.FlatAppearance.MouseOverBackColor = BrandTheme.AccentPale;
+        minimize.Click += (_, _) => CollapsePanel();
+        Controls.Add(minimize);
+        panelTip.SetToolTip(minimize, "收起为图标");
+        transition.Tick += (_, _) =>
         {
-            var button = new Button { Text = entry.Item1, AccessibleName = entry.Item2, Bounds = new Rectangle(Width - entry.Item3, 3, 22, 22), TabStop = false, FlatStyle = FlatStyle.Flat, BackColor = BrandTheme.Background, ForeColor = BrandTheme.Muted, Cursor = Cursors.Hand };
-            button.FlatAppearance.BorderSize = 0; button.FlatAppearance.MouseOverBackColor = BrandTheme.AccentPale; button.Click += (_, _) => entry.Item4(); Controls.Add(button);
-            panelTip.SetToolTip(button, entry.Item2);
-        }
+            double t = Math.Clamp((Environment.TickCount64 - transitionStart) / 120d, 0, 1);
+            Opacity = 1 - .22 * (1 - t) * (1 - t);
+            if (t >= 1) transition.Stop();
+        };
         tray = new NotifyIcon { Icon = Icon, Text = BrandTheme.Name + " — 双击打开", Visible = true };
         tray.DoubleClick += (_, _) => ShowPanel();
         var trayMenu = new ContextMenuStrip { Renderer = BrandTheme.CreateToolStripRenderer() };
@@ -115,7 +134,7 @@ public sealed class CapturePanel : Form
         MouseDown += (_, e) =>
         {
             if (e.Button == MouseButtons.Right) { trayMenu.Show(this, e.Location); return; }
-            if (e.Button != MouseButtons.Left || (!collapsed && e.Y >= Px(28))) return;
+            if (e.Button != MouseButtons.Left || (!collapsed && e.X >= Px(45))) return;
             // Use the event position: queued input may already have moved the global cursor.
             dragging = true; dragMoved = false; dragOrigin = PointToScreen(e.Location); dragPosition = Location; Capture = true;
         };
@@ -155,7 +174,7 @@ public sealed class CapturePanel : Form
         Location = hasSaved ? PanelDocking.Anchor(saved, ExpandedSize, Screen.FromRectangle(new Rectangle(saved, ExpandedSize)).WorkingArea, dockEdge)
             : new Point(workArea.Right - Width - Px(45), workArea.Top + Px(45));
         expandedLocation = Location;
-        panelTip.SetToolTip(this, "拖动标题栏贴边自动收起，移入或点击图标展开");
+        panelTip.SetToolTip(this, "拖动左侧图标贴边自动收起，移入或点击图标展开");
     }
 
     private void SnapToEdge()
@@ -175,7 +194,7 @@ public sealed class CapturePanel : Form
         ClientSize = new Size(Px(48), Px(48));
         Location = PanelDocking.Anchor(expandedLocation, Size, area, dockEdge);
         ResumeLayout(true);
-        AccessibleName = "展开帧简工具栏";
+        AccessibleName = "展开一框工具栏";
         idleSince = hoverSince = null;
         Invalidate();
     }
@@ -189,7 +208,8 @@ public sealed class CapturePanel : Form
         Location = PanelDocking.Anchor(expandedLocation, Size, area, dockEdge);
         foreach (Control child in Controls) child.Visible = true;
         ResumeLayout(true);
-        expandedLocation = Location; AccessibleName = "帧简截图与录屏工具栏";
+        AnimateReveal();
+        expandedLocation = Location; AccessibleName = "一框截图与录屏工具栏";
         idleSince = hoverSince = null; Invalidate();
     }
     private void UpdateDockState()
@@ -215,6 +235,7 @@ public sealed class CapturePanel : Form
     protected override void WndProc(ref Message m)
     {
         if (m.Msg == 0x21) { m.Result = (IntPtr)3; return; }
+        if (m.Msg == 0x7E && !IsDisposed && IsHandleCreated) BeginInvoke(RestoreToMonitor);
         if (m.Msg == 0x312)
         {
             int id = m.WParam.ToInt32();
@@ -232,10 +253,8 @@ public sealed class CapturePanel : Form
         using var frame = BrandTheme.Rounded(new Rectangle(0, 0, Width - 1, Height - 1), Px(collapsed ? 12 : 5));
         e.Graphics.DrawPath(line, frame);
         if (collapsed) { e.Graphics.DrawImage(brandMark, new Rectangle(Px(8), Px(8), Px(32), Px(32))); return; }
-        e.Graphics.DrawImage(brandMark, new Rectangle(Px(8), Px(4), Px(20), Px(20)));
-        using var title = new Font(Font, FontStyle.Bold);
-        TextRenderer.DrawText(e.Graphics, BrandTheme.Name, title, new Rectangle(Px(34), Px(2), Width - Px(96), Px(24)), BrandTheme.Ink, TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
-        e.Graphics.DrawLine(line, Px(1), Px(28), Width - Px(2), Px(28));
+        e.Graphics.DrawImage(brandMark, new Rectangle(Px(9), Px(11), Px(28), Px(28)));
+        e.Graphics.DrawLine(line, Px(296), Px(14), Px(296), Px(36));
     }
     private static ToolStrip CreateToolbar(Point location, Size size) => new()
     {
@@ -258,10 +277,11 @@ public sealed class CapturePanel : Form
     }
     private string CaptureShortcut(CaptureMode mode)
     {
-        if (!settings.EnableHotkeys || mode == CaptureMode.RepeatLast) return string.Empty;
+        if (!settings.EnableHotkeys) return string.Empty;
         int index = Array.FindIndex(Captures, entry => entry.Mode == mode);
         if (index < 0) return string.Empty;
-        return settings.AlternateHotkeys ? $"Ctrl+Shift+{index + 1}" : Captures[index].Shortcut;
+        return conflicts.Contains(Captures[index].Name) ? "已占用" :
+            CaptureKeys.Label(CaptureKeys.Resolve(index, settings.AlternateHotkeys, settings.ShortcutOverrides));
     }
     private void RefreshShortcutLabels()
     {
@@ -270,7 +290,8 @@ public sealed class CapturePanel : Form
         {
             if (button.Tag is string command && command == "recorder")
             {
-                button.ToolTipText = "屏幕录像机" + (settings.EnableHotkeys ? " (Ctrl+Shift+F9)" : "");
+                string key = conflicts.Contains(CaptureKeys.Name(9)) ? "已占用" : CaptureKeys.Label(CaptureKeys.Resolve(9, settings.AlternateHotkeys, settings.ShortcutOverrides));
+                button.ToolTipText = "屏幕录像机" + (settings.EnableHotkeys && key != "" ? $" ({key})" : "");
                 continue;
             }
             if (button.Tag is not CaptureMode mode) continue;
@@ -283,6 +304,9 @@ public sealed class CapturePanel : Form
     }
     private IEnumerable<ToolStripItem> BuildOptionsItems()
     {
+        if (settings.RememberCaptures) yield return HistoryMenu();
+        if (pins.Count > 0)
+            yield return new ToolStripMenuItem($"关闭全部贴图 ({pins.Count})", null, (_, _) => { foreach (var pin in pins.ToArray()) pin.Close(); });
         yield return new ToolStripMenuItem("打开文件到编辑器…", PanelIcons.Create("open"), (_, _) => OpenFiles());
         yield return new ToolStripMenuItem("从剪贴板打开", PanelIcons.Create("clipboard"), (_, _) => PasteImage());
         yield return new ToolStripMenuItem("新建图像…", null, (_, _) => OpenBlank());
@@ -296,7 +320,7 @@ public sealed class CapturePanel : Form
         yield return new ToolStripMenuItem(intervalTimer.Enabled ? $"停止自动捕捉（已捕捉 {intervalCount} 次）" : "自动捕捉…", null, (_, _) => ToggleInterval());
         yield return new ToolStripSeparator();
         yield return new ToolStripMenuItem("设置…", PanelIcons.Create("settings"), (_, _) => ShowSettings());
-        yield return new ToolStripMenuItem("关于帧简…", null, (_, _) => ShowAbout());
+        yield return new ToolStripMenuItem("关于一框…", null, (_, _) => ShowAbout());
         yield return new ToolStripMenuItem("退出", null, (_, _) => RequestExit());
     }
     private void BuildOutputMenu()
@@ -324,12 +348,11 @@ public sealed class CapturePanel : Form
         bool editorVisible = editor?.Visible == true;
         try
         {
-            if (settings.HideOnCapture || mode == CaptureMode.Scrolling) Hide();
-            if (editorVisible) editor!.Hide();
-            await Task.Delay(Math.Max(200, settings.DelaySeconds * 1000));
+            await HideForCaptureAsync(settings.HideOnCapture || mode == CaptureMode.Scrolling, editorVisible);
+            var action = CaptureAction.Default;
             using Bitmap? bitmap = interval
                 ? CaptureEngine.CaptureScreen(SystemInformation.VirtualScreen, settings.IncludeCursor)
-                : CaptureEngine.SelectCapture(mode, new Size(settings.FixedWidth, settings.FixedHeight), settings.IncludeCursor);
+                : CaptureEngine.SelectCapture(mode, new Size(settings.FixedWidth, settings.FixedHeight), settings.IncludeCursor, settings.ReviewSelection, out action);
             if (bitmap == null) return;
             if (settings.Timestamp)
             {
@@ -342,7 +365,7 @@ public sealed class CapturePanel : Form
                 graphics.FillRectangle(fill, box); graphics.DrawString(stamp, font, Brushes.White, box.X + 6, box.Y + 5);
             }
             if (interval) { var path = AutoSave(bitmap); Notify("已保存：" + Path.GetFileName(path)); }
-            else Deliver(bitmap);
+            else await RouteImageAsync(bitmap, action);
         }
         catch (Exception ex) { MessageBox.Show(ex.Message, "捕捉未完成", MessageBoxButtons.OK, MessageBoxIcon.Error); }
         finally
@@ -352,30 +375,18 @@ public sealed class CapturePanel : Form
             if (visible && editor?.Visible != true) Show();
         }
     }
-    private void Deliver(Bitmap image)
-    {
-        if (settings.CopyAfterCapture || settings.Output is OutputTarget.Clipboard or OutputTarget.EditorAndClipboard) Clipboard.SetImage(image);
-        switch (settings.Output)
-        {
-            case OutputTarget.Editor: case OutputTarget.EditorAndClipboard: OpenImage(image); break;
-            case OutputTarget.Clipboard: Notify($"已复制到剪贴板 · {image.Width} × {image.Height}"); break;
-            case OutputTarget.AutoSave: Notify("已保存：" + AutoSave(image)); break;
-            case OutputTarget.File:
-                using (var dialog = new SaveFileDialog { Title = "保存截图", Filter = "PNG 图像|*.png|JPEG 图像|*.jpg|BMP 图像|*.bmp|GIF 图像|*.gif|TIFF 图像|*.tiff", FileName = DateTime.Now.ToString("yyyy-MM-dd_HHmmss") + ".png", AddExtension = true })
-                { if (dialog.ShowDialog() == DialogResult.OK) SaveBitmap(image, dialog.FileName); }
-                break;
-            case OutputTarget.Printer:
-                using (var document = new PrintDocument())
-                using (var print = new PrintDialog { Document = document, UseEXDialog = true })
-                { document.PrintPage += (_, e) => { float scale = Math.Min(e.MarginBounds.Width / (float)image.Width, e.MarginBounds.Height / (float)image.Height); e.Graphics!.DrawImage(image, e.MarginBounds.Left, e.MarginBounds.Top, image.Width * scale, image.Height * scale); }; if (print.ShowDialog() == DialogResult.OK) document.Print(); }
-                break;
-        }
-    }
     public static void SaveBitmap(Bitmap image, string path)
     {
         string ext = Path.GetExtension(path).ToLowerInvariant();
         var format = ext switch { ".jpg" or ".jpeg" => ImageFormat.Jpeg, ".bmp" => ImageFormat.Bmp, ".gif" => ImageFormat.Gif, ".tif" or ".tiff" => ImageFormat.Tiff, _ => ImageFormat.Png };
-        image.Save(path, format);
+        string full = Path.GetFullPath(path);
+        string staging = Path.Combine(Path.GetDirectoryName(full)!, $".framelet-{Guid.NewGuid():N}.tmp");
+        try
+        {
+            image.Save(staging, format);
+            File.Move(staging, full, overwrite: true);
+        }
+        finally { if (File.Exists(staging)) File.Delete(staging); }
     }
     private string AutoSave(Bitmap image)
     {
@@ -385,7 +396,7 @@ public sealed class CapturePanel : Form
         for (int n = 1; File.Exists(path); n++) path = Path.Combine(settings.OutputFolder, stem + "_" + n + "." + settings.OutputFormat);
         SaveBitmap(image, path); return path;
     }
-    public void OpenImage(Bitmap bitmap, string? path = null)
+    public void OpenImage(Bitmap bitmap, string? path = null, bool captured = false)
     {
         if (editor is null || editor.IsDisposed)
         {
@@ -396,6 +407,7 @@ public sealed class CapturePanel : Form
             editor.FormClosed += (_, _) => { editor = null; if (!IsDisposed) Show(); };
         }
         else editor.AddImage(bitmap, path);
+        if (captured) PlaceEditor(CaptureEngine.LastRegion);
         Hide(); editor.Show(); if (editor.WindowState == FormWindowState.Minimized) editor.WindowState = FormWindowState.Normal; editor.Activate();
     }
     public void OpenFile(string path)
@@ -428,7 +440,17 @@ public sealed class CapturePanel : Form
     private void ShowPanel()
     {
         if (WindowState != FormWindowState.Normal) WindowState = FormWindowState.Normal;
-        ExpandPanel(); Show(); TopMost = settings.TopMost;
+        if (busy) return;
+        ExpandPanel();
+        var monitor = Screen.FromPoint(Cursor.Position);
+        if (settings.FollowPointer && monitor.DeviceName != Screen.FromControl(this).DeviceName)
+        {
+            dockEdge = PanelEdge.None;
+            Location = PanelDocking.Anchor(new Point(Cursor.Position.X + Px(16), Cursor.Position.Y + Px(12)), ExpandedSize, monitor.WorkingArea, dockEdge);
+            expandedLocation = Location;
+        }
+        Show(); TopMost = settings.TopMost;
+        AnimateReveal();
         idleSince = hoverSince = null; Invalidate();
     }
     internal void ReceiveLaunch(LaunchRequest request)
@@ -445,7 +467,7 @@ public sealed class CapturePanel : Form
         using var dialog = new Form { Text = "自动捕捉", Size = new Size(405, 210), StartPosition = FormStartPosition.CenterScreen, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false };
         var seconds = new NumericUpDown { Minimum = 1, Maximum = 3600, Value = 10, Location = new Point(135, 28), Width = 100 };
         dialog.Controls.Add(new Label { Text = "捕捉间隔（秒）", AutoSize = true, Location = new Point(20, 32) }); dialog.Controls.Add(seconds);
-        dialog.Controls.Add(new Label { Text = "全屏截图将自动保存到设置中的输出文件夹。\n再次选择此菜单可停止自动捕捉。", AutoSize = true, Location = new Point(20, 70) });
+        dialog.Controls.Add(new Label { Text = "将截取所有显示器，并自动保存到输出文件夹。\n再次选择此菜单可停止自动捕捉。", AutoSize = true, Location = new Point(20, 70) });
         var ok = new Button { Text = "开始", Location = new Point(274, 125), DialogResult = DialogResult.OK }; dialog.Controls.Add(ok); dialog.AcceptButton = ok;
         if (dialog.ShowDialog() == DialogResult.OK) { intervalCount = 0; intervalTimer.Interval = (int)seconds.Value * 1000; intervalTimer.Start(); }
     }
@@ -453,24 +475,43 @@ public sealed class CapturePanel : Form
     {
         bool restorePanel = Visible;
         Hide();
-        try { using var dialog = new SettingsForm(settings, conflicts); if (dialog.ShowDialog() == DialogResult.OK) { TopMost = settings.TopMost; Persist(); RegisterShortcuts(); } }
-        finally { if (restorePanel && !IsDisposed) Show(); }
+        // Let the key picker receive combinations already registered to this process.
+        foreach (int id in hotkeys) Native.UnregisterHotKey(Handle, id);
+        hotkeys.Clear();
+        try
+        {
+            using var dialog = new SettingsForm(settings, conflicts);
+            if (dialog.ShowDialog() != DialogResult.OK) return;
+            TopMost = settings.TopMost;
+            if (!settings.RememberCaptures) history.Dispose();
+            Persist();
+        }
+        finally
+        {
+            if (!IsDisposed)
+            {
+                RegisterShortcuts();
+                if (restorePanel) Show();
+            }
+        }
     }
-    private void ShowAbout() => MessageBox.Show(BrandTheme.Name + " " + typeof(CapturePanel).Assembly.GetName().Version?.ToString(3) + "\n\n让画面，表达得更简单。\n\n快速截图、清晰标注、轻松录屏。\n为日常沟通而做的轻量桌面工具。\n\n使用说明和功能范围可在程序目录的 README 与 docs 中查看。", "关于帧简", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    private void ShowAbout() => MessageBox.Show(BrandTheme.Name + " " + Application.ProductVersion.Split('+')[0] + "\n\n从一行，到一整页。\n\n快速截图、清晰标注、轻松录屏。\n为日常沟通而做的轻量桌面工具。\n\n使用说明和功能范围可在程序目录的 README 与 docs 中查看。", "关于一框", MessageBoxButtons.OK, MessageBoxIcon.Information);
     private void RegisterShortcuts()
     {
         foreach (int id in hotkeys) Native.UnregisterHotKey(Handle, id); hotkeys.Clear(); conflicts.Clear();
-        RefreshShortcutLabels();
-        if (!settings.EnableHotkeys) return;
-        for (int i = 0; i < 7; i++)
+        if (settings.EnableHotkeys)
         {
-            uint mods = settings.AlternateHotkeys ? 6u : Captures[i].Modifiers;
-            uint key = settings.AlternateHotkeys ? (uint)(Keys.D1 + i) : (uint)Keys.PrintScreen;
-            if (Native.RegisterHotKey(Handle, 100 + i, mods | 0x4000, key)) hotkeys.Add(100 + i); else conflicts.Add(Captures[i].Name);
+            for (int i = 0; i < CaptureKeys.Count; i++)
+            {
+                Keys key = CaptureKeys.Resolve(i, settings.AlternateHotkeys, settings.ShortcutOverrides);
+                if (key == Keys.None) continue;
+                int id = i < 8 ? 100 + i : 200 + i - 8;
+                if (Native.RegisterHotKey(Handle, id, CaptureKeys.Modifiers(key), (uint)(key & Keys.KeyCode))) hotkeys.Add(id);
+                else conflicts.Add(CaptureKeys.Name(i));
+            }
         }
-        if (Native.RegisterHotKey(Handle, 200, 6 | 0x4000, (uint)Keys.F12)) hotkeys.Add(200);
-        if (Native.RegisterHotKey(Handle, 201, 6 | 0x4000, (uint)Keys.F9)) hotkeys.Add(201);
-        if (conflicts.Count > 0) Notify($"{conflicts.Count} 个捕捉热键已被占用。工具栏可正常使用；设置中可切换 Ctrl+Shift+数字。", ToolTipIcon.Warning);
+        RefreshShortcutLabels();
+        if (conflicts.Count > 0) Notify($"快捷键被占用：{string.Join("、", conflicts)}。请在设置中单独修改。", ToolTipIcon.Warning);
     }
     private void Notify(string message, ToolTipIcon kind = ToolTipIcon.Info) => tray.ShowBalloonTip(3500, BrandTheme.Name, message, kind);
     private void Persist()
@@ -485,7 +526,7 @@ public sealed class CapturePanel : Form
     }
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { foreach (int id in hotkeys) Native.UnregisterHotKey(Handle, id); intervalTimer.Dispose(); dockTimer.Dispose(); panelTip.Dispose(); if (tray.ContextMenuStrip != null) { ClearMenu(tray.ContextMenuStrip.Items); tray.ContextMenuStrip.Dispose(); } tray.Dispose(); ClearMenu(strip.Items); ClearMenu(launchStrip.Items); brandMark.Dispose(); }
+        if (disposing) { foreach (int id in hotkeys) Native.UnregisterHotKey(Handle, id); transition.Dispose(); history.Dispose(); foreach (var pin in pins.ToArray()) pin.Close(); intervalTimer.Dispose(); dockTimer.Dispose(); panelTip.Dispose(); if (tray.ContextMenuStrip != null) { ClearMenu(tray.ContextMenuStrip.Items); tray.ContextMenuStrip.Dispose(); } tray.Dispose(); ClearMenu(strip.Items); ClearMenu(launchStrip.Items); brandMark.Dispose(); }
         base.Dispose(disposing);
     }
     private static void ClearMenu(ToolStripItemCollection items)

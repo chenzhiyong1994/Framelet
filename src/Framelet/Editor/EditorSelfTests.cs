@@ -9,6 +9,170 @@ public static class EditorSelfTests
     {
         Directory.CreateDirectory(directory);
         var results = new List<string>();
+        Check("solid redaction covers each selected pixel and removes editable overlays in the exported file", () =>
+        {
+            using var source = new Bitmap(64, 48);
+            using (var g = Graphics.FromImage(source)) g.Clear(Color.FromArgb(130, 255, 130, 42));
+            using var editor = new EditorForm(source);
+            LayoutTree(editor);
+            var canvas = Descendants(editor).OfType<ImageCanvas>().Single();
+            var doc = canvas.Document!;
+            var origin = Point.Round(EditorViewport.Origin(canvas.ClientSize, source.Size, 1, Point.Empty, false));
+            var from = new Point(origin.X + 12, origin.Y + 12);
+            var to = new Point(origin.X + 46, origin.Y + 30);
+            doc.Annotate(AnnotationTool.Line, new(14, 20), new(40, 20), Color.Red, 3);
+            CanvasMouse(canvas, "OnMouseDown", MouseButtons.Left, from);
+            CanvasMouse(canvas, "OnMouseMove", MouseButtons.Left, to);
+            CanvasMouse(canvas, "OnMouseUp", MouseButtons.Left, to);
+            var area = new Rectangle(12, 12, 34, 18);
+            Equal(area, canvas.Selection);
+            editor.BeginAnnotation(AnnotationTool.Redact);
+            Assert(!canvas.HasSelection && doc.Marks.Count == 0, "redaction commits pixels, never a removable overlay");
+            string path = Path.Combine(directory, "solid-mask.png");
+            doc.Export(path);
+            using var output = new Bitmap(path);
+            for (int y = 0; y < output.Height; y++)
+                for (int x = 0; x < output.Width; x++)
+                    if (area.Contains(x, y)) Equal(Color.Black.ToArgb(), output.GetPixel(x, y).ToArgb());
+                    else Equal(130, (int)output.GetPixel(x, y).A);
+            doc.Undo();
+            Equal(1, doc.Marks.Count);
+            Equal(Color.Red.ToArgb(), doc.Image.GetPixel(21, 20).ToArgb());
+            doc.Annotate(AnnotationTool.Redact, new(3.1f, 2.5f), new(7.5f, 5.8f), Color.Red, 1);
+            Equal(Color.Black.ToArgb(), doc.Image.GetPixel(7, 5).ToArgb());
+            Equal(Color.Black.ToArgb(), doc.Image.GetPixel(3, 2).ToArgb());
+        });
+        Check("WebP rejects missing optional FFmpeg and source overwrite without changing existing output", () =>
+        {
+            using var input = new Bitmap(10, 8);
+            string path = Path.Combine(directory, "existing.webp");
+            File.WriteAllText(path, "untouched");
+            using var doc = new EditorDocument(input, Path.Combine(directory, "input.png"));
+            string absent = Path.Combine(directory, "absent-" + Guid.NewGuid().ToString("N") + ".exe");
+            try { WebPExport.SaveAsync(doc, path, absent).GetAwaiter().GetResult(); throw new Exception("invalid engine accepted"); }
+            catch (InvalidOperationException ex) { Assert(ex.Message.Contains("FFmpeg") && ex.Message.Contains("libwebp"), "WebP dependency must be explicit"); }
+            using var same = new EditorDocument(input, path);
+            try { WebPExport.SaveAsync(same, path, absent).GetAwaiter().GetResult(); throw new Exception("source overwrite accepted"); }
+            catch (ArgumentException) { }
+            Equal("untouched", File.ReadAllText(path));
+            Assert(!doc.IsDirty && !same.IsDirty, "failed export preserves source checkpoint");
+        });
+        Check("long image resize preserves dimensions and linked aspect ratio", () =>
+        {
+            using var dialog = EditorDialogs.ResizeDialog(new Size(1440, 40000), out var width, out var height);
+            Equal(1440m, width.Value);
+            Equal(40000m, height.Value);
+            width.Value = 1800;
+            Equal(50000m, height.Value);
+        });
+        Check("undo at the retained history boundary still applies the visible drawing", () =>
+        {
+            using var input = new Bitmap(120, 90);
+            using var draw = new DrawForm(input);
+            var doc = Descendants(draw).OfType<ImageCanvas>().Single().Document!;
+            for (int i = 0; i < 31; i++)
+                doc.Annotate(AnnotationTool.Line, new(0, i * 2), new(110, i * 2), Color.Blue, 2);
+            while (doc.CanUndo) doc.Undo();
+            Assert(draw.EditedImage.GetPixel(24, 0).B > 240, "the first line is retained");
+            Assert(draw.HasChanges, "the retained line still differs from the initial image");
+        });
+        Check("fit view includes every row of a long image", () =>
+        {
+            using var input = new Bitmap(100, 30000);
+            using var doc = new EditorDocument(input);
+            using var canvas = new ImageCanvas { Size = new Size(640, 480), Document = doc };
+            canvas.Fit();
+            Assert(canvas.AutoScrollMinSize.Height <= canvas.ClientSize.Height, "fit should show the whole image");
+        });
+        Check("editor tools annotate move and edit text on the original canvas without flattening history", () =>
+        {
+            using var image = new Bitmap(480, 320);
+            using var editor = new EditorForm(image);
+            LayoutTree(editor);
+            var canvas = Descendants(editor).OfType<ImageCanvas>().Single();
+            var doc = canvas.Document!;
+            var origin = Point.Round(EditorViewport.Origin(canvas.ClientSize, image.Size, 1, Point.Empty, false));
+            void Drag(int x, int y, int dx, int dy)
+            {
+                var from = new Point(origin.X + x, origin.Y + y);
+                var to = new Point(from.X + dx, from.Y + dy);
+                CanvasMouse(canvas, "OnMouseDown", MouseButtons.Left, from);
+                CanvasMouse(canvas, "OnMouseMove", MouseButtons.Left, to);
+                CanvasMouse(canvas, "OnMouseUp", MouseButtons.Left, to);
+            }
+            editor.BeginAnnotation(AnnotationTool.Line);
+            Drag(40, 40, 200, 0);
+            var display = doc.Image;
+            editor.BeginAnnotation(AnnotationTool.Rectangle);
+            Drag(80, 180, 50, 50);
+            Assert(ReferenceEquals(display, doc.Image), "new marks must reuse the composite surface");
+            editor.BeginAnnotation(AnnotationTool.Select);
+            Drag(80, 40, 0, 60);
+            Equal(0, doc.Image.GetPixel(80, 40).A);
+            Assert(doc.Image.GetPixel(80, 100).A > 240, "moved line is visible");
+            canvas.Restyle(Color.Blue);
+            Equal(Color.Blue.ToArgb(), doc.Image.GetPixel(80, 100).ToArgb());
+            doc.Undo();
+            doc.Undo();
+            Assert(doc.Image.GetPixel(80, 40).A > 240 && doc.Image.GetPixel(80, 100).A == 0, "undo restores the old location");
+            editor.BeginAnnotation(AnnotationTool.Text);
+            CanvasMouse(canvas, "OnMouseDown", MouseButtons.Left, new(origin.X + 80, origin.Y + 120));
+            var input = canvas.Controls.OfType<TextBox>().Single();
+            input.Text = "test";
+            canvas.CommitText();
+            Equal("test", doc.Marks[^1].Text!);
+            doc.ChangeMark(2, doc.Marks[2] with { Text = "changed" });
+            Equal("changed", doc.Marks[^1].Text!);
+            doc.ChangeMark(2, null);
+            Equal(2, doc.Marks.Count);
+            doc.Crop(new Rectangle(0, 0, 270, 180));
+            Equal(0, doc.Marks.Count);
+            doc.Undo();
+            Equal(2, doc.Marks.Count);
+        });
+        Check("long navigator reaches both ends and fit width avoids horizontal clipping", () =>
+        {
+            using var image = new Bitmap(1000, 4000);
+            using var doc = new EditorDocument(image);
+            using var canvas = new ImageCanvas { Size = new Size(600, 480), Document = doc };
+            using var map = new ImageNavigator(canvas, doc) { Height = 400 };
+            _ = canvas.Handle;
+            canvas.FitWidth();
+            Assert(canvas.AutoScrollMinSize.Width <= canvas.ClientSize.Width, "fit width should not require horizontal scrolling");
+            canvas.Seek(1);
+            Assert(canvas.VisibleEnd >= .999f && canvas.VisibleStart > .6f, "end must show last row");
+            canvas.Seek(0);
+            Equal(0f, canvas.VisibleStart);
+            using var preview = new Bitmap(map.Width, map.Height);
+            map.DrawToBitmap(preview, map.ClientRectangle);
+        });
+        Check("paged PDF and lossless PNG slices cover the last partial page without modifying the document", () =>
+        {
+            using var image = new Bitmap(16, 201);
+            for (int y = 0; y < image.Height; y++) image.SetPixel(2, y, Color.FromArgb(y, 10, 80));
+            using var doc = new EditorDocument(image);
+            string pdf = Path.Combine(directory, "pages.pdf");
+            doc.ExportPagedPdf(pdf, 100);
+            var source = System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(pdf));
+            Assert(source.Contains("/Kids [3 0 R 6 0 R 9 0 R] /Count 3") && source.Contains("/Height 1 /ColorSpace"), "third PDF page contains final row");
+            var xref = source[int.Parse(source.Split("startxref\n")[1].Split('\n')[0])..].Split('\n');
+            Equal("0 12", xref[1]);
+            for (int id = 1; id < 12; id++)
+                Assert(source[int.Parse(xref[id + 2][..10])..].StartsWith($"{id} 0 obj\n"), $"object {id} offset");
+            string folder = Path.Combine(directory, "slices-" + Guid.NewGuid().ToString("N"));
+            Equal(3, doc.ExportPngSlices(folder, 100));
+            int row = 0;
+            foreach (var path in Directory.GetFiles(folder, "*.png").Order())
+            {
+                using var chunk = new Bitmap(path);
+                for (int y = 0; y < chunk.Height; y++) Equal(image.GetPixel(2, row++).ToArgb(), chunk.GetPixel(2, y).ToArgb());
+            }
+            Equal(image.Height, row);
+            Assert(doc.IsDirty && doc.FilePath == null, "exports preserve unsaved source");
+            try { doc.ExportPngSlices(folder, 100); throw new InvalidOperationException("existing folder accepted"); }
+            catch (IOException) { }
+            Equal(3, Directory.GetFiles(folder, "*.png").Length);
+        });
         Check("editor, annotation and recorder labels fit at 100, 150 and 200 percent simulated layout scales", () =>
         {
             using var image = new Bitmap(80, 60);
@@ -177,6 +341,26 @@ public static class EditorSelfTests
                 "countdown must explain how to cancel");
             Assert(!controlBar.Visible && !countdown.Visible && countdown.DialogResult == DialogResult.None,
                 "layout verification must never show overlays or start a recording countdown");
+        });
+        Check("recorder exposes source details and saved actions without starting an input or external player", () =>
+        {
+            using var recorder = new RecorderForm(new Rectangle(40, 70, 640, 360));
+            LayoutTree(recorder);
+            var test = recorder.Controls.Find("TestAudioLevel", true).OfType<Button>().Single();
+            Assert(!test.Enabled, "the microphone check requires explicit device selection");
+            Assert(Descendants(recorder).OfType<Label>().Any(label => label.Text.Contains("640 × 360") && label.Text.Contains("(40, 70)")),
+                "preflight shows location as well as size");
+            var actions = recorder.Controls.Find("SavedRecordingActions", true).Single();
+            Equal(0, actions.Controls.Count);
+            recorder.ShowSavedActions(Path.Combine(directory, "synthetic.mp4"));
+            LayoutTree(recorder);
+            foreach (var name in new[] { "播放", "定位文件", "裁剪录像…" })
+                Assert(actions.Controls.OfType<Button>().Any(button => button.Text == name), "missing saved action " + name);
+            using var countdown = new RecordingCountdown(new Rectangle(-1920, -100, 640, 360), 15, true, true, "屏幕 2 局部", "Test & Audio");
+            LayoutTree(countdown);
+            Assert(Descendants(countdown).OfType<Label>().Any(label => label.Text.Contains("屏幕 2 局部")
+                && label.Text.Contains("(-1920, -100)") && label.Text.Contains("Test & Audio")), "countdown identifies the chosen screen and audio source");
+            Assert(!countdown.Visible && !recorder.Visible, "source checks use hidden controls only");
         });
         Check("recording selection guidance keeps complete wrapped text at 100, 150 and 200 percent font and padding scales", () =>
         {
@@ -643,6 +827,39 @@ public static class EditorSelfTests
             try { action(); results.Add("PASS editor: " + name); }
             catch (Exception ex) { results.Add("FAIL editor: " + name + " — " + ex.Message); }
         }
+    }
+
+    internal static async Task CheckWebPAsync(string directory)
+    {
+        Directory.CreateDirectory(directory);
+        using var image = new Bitmap(24, 12);
+        image.SetPixel(2, 2, Color.FromArgb(128, 80, 120, 200));
+        image.SetPixel(18, 10, Color.FromArgb(255, 230, 42, 65));
+        using var doc = new EditorDocument(image, Path.Combine(directory, "original.png"));
+        doc.Redact(new Rectangle(11, 2, 4, 4));
+        var source = doc.FilePath;
+        var executable = FFmpegLocator.Resolve();
+        string output = Path.Combine(directory, "lossless.webp");
+        await WebPExport.SaveAsync(doc, output, executable);
+        Assert(doc.FilePath == source && doc.IsDirty, "WebP export preserves the source file and unsaved edits");
+        string decoded = Path.Combine(directory, "decoded-webp.png");
+        var result = await FFmpegLocator.RunAsync(executable, ["-v", "error", "-i", output, "-frames:v", "1", "-y", decoded],
+            TimeSpan.FromSeconds(30));
+        Assert(result.ExitCode == 0, "FFmpeg WebP decode failed " + result.Log);
+        using var bitmap = new Bitmap(decoded);
+        Equal(image.Size, bitmap.Size);
+        for (int y = 0; y < image.Height; y++)
+            for (int x = 0; x < image.Width; x++)
+                Equal(doc.Image.GetPixel(x, y).ToArgb(), bitmap.GetPixel(x, y).ToArgb());
+        byte[] before = File.ReadAllBytes(output);
+        using (var locked = File.Open(output, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            doc.Invert();
+            try { await WebPExport.SaveAsync(doc, output, executable); throw new Exception("locked file was overwritten"); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        Assert(File.ReadAllBytes(output).SequenceEqual(before), "failed export preserved the existing WebP");
+        Assert(!Directory.EnumerateFiles(directory, ".framelet-*.webp").Any(), "failed WebP export left staging files");
     }
 
     private static void CanvasMouse(ImageCanvas canvas, string method, MouseButtons button, Point location) =>

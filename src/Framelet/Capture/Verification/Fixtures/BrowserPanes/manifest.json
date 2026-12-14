@@ -1,0 +1,38 @@
+{
+  "browser": "159.0.4402.55",
+  "viewportWidth": 1024,
+  "viewportHeight": 608,
+  "pane": {
+    "x": 192,
+    "y": 0,
+    "width": 640,
+    "height": 608
+  },
+  "sideShift": 133,
+  "frames": [
+    {
+      "name": "frame-00.png",
+      "offset": 0
+    },
+    {
+      "name": "frame-01.png",
+      "offset": 184
+    },
+    {
+      "name": "frame-02.png",
+      "offset": 368
+    },
+    {
+      "name": "frame-03.png",
+      "offset": 552
+    },
+    {
+      "name": "frame-04.png",
+      "offset": 736
+    },
+    {
+      "name": "frame-05.png",
+      "offset": 820
+    }
+  ]
+}

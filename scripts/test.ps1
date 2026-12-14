@@ -1,6 +1,7 @@
 param(
     [string]$DotnetPath = $env:DOTNET_EXE,
-    [switch]$WithRecording
+    [switch]$WithRecording,
+    [switch]$WithOcr
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
@@ -14,6 +15,7 @@ if (Test-Path -LiteralPath $resultPath) { Remove-Item -LiteralPath $resultPath }
 $dll = Join-Path $projectRoot 'src\Framelet\bin\Release\net10.0-windows\Framelet.dll'
 $appArgs = @('--self-test', '--output', $testOutput)
 if ($WithRecording) { $appArgs += '--with-recording' }
+if ($WithOcr) { $appArgs += '--with-ocr' }
 & $DotnetPath $dll @appArgs
 $selfTestExitCode = $LASTEXITCODE
 $hasReport = Test-Path -LiteralPath $resultPath

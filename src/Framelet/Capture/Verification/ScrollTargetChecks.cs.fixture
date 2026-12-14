@@ -141,6 +141,8 @@ internal static class ScrollTargetChecks
         VerifyFixturePoint(fixture, captureRegion, targetPoint);
         using var baseline = CaptureFixtureFrame(contentRegion, 8 + initialOffset);
         using var controller = new ScrollingCaptureWindow(captureRegion, false, targetPoint);
+        using var observed = new CapturedPair();
+        controller.StableFrameObserved += observed.Remember;
         var targetField = typeof(ScrollingCaptureWindow).GetField("target",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
         VerifyFixtureTarget(fixture, (ScrollTarget)targetField!.GetValue(controller)!);
@@ -172,6 +174,8 @@ internal static class ScrollTargetChecks
             using var current = CaptureEngine.CaptureScreen(contentRegion);
             baseline.Save(Path.Combine(directory, "baseline.png"), ImageFormat.Png);
             current.Save(Path.Combine(directory, "current.png"), ImageFormat.Png);
+            observed.Previous?.Save(Path.Combine(directory, "observed-before.png"), ImageFormat.Png);
+            observed.Last?.Save(Path.Combine(directory, "observed-after.png"), ImageFormat.Png);
             File.WriteAllText(Path.Combine(directory, "diagnostic.json"), System.Text.Json.JsonSerializer.Serialize(new
             {
                 Scenario = scenario, Failure = stoppedBecause, Region = captureRegion,
@@ -201,6 +205,18 @@ internal static class ScrollTargetChecks
         result.Save(Path.Combine(artifacts, entireScreen ? "controller-screen.png" : "controller-region.png"), ImageFormat.Png);
         controller.Dispose();
         VerifyReleasedHotkeys(verify, scenario);
+    }
+
+    private sealed class CapturedPair : IDisposable
+    {
+        internal Bitmap? Previous, Last;
+        internal void Remember(Bitmap frame)
+        {
+            Previous?.Dispose();
+            Previous = Last;
+            Last = (Bitmap)frame.Clone();
+        }
+        public void Dispose() { Previous?.Dispose(); Last?.Dispose(); }
     }
 
     private static ScrollTarget FromFixture(ScrollFixtureHost fixture, Rectangle region, Point? targetPoint = null)

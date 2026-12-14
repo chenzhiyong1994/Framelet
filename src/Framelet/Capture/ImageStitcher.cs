@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 
@@ -40,21 +41,39 @@ public static class ImageStitcher
     public static bool AreEquivalent(Bitmap previous, Bitmap next)
     {
         ValidateDimensions(previous, next);
-        return AreEquivalent(Pixels(previous), Pixels(next), previous.Width, previous.Height);
+        using var upper = Pixels.Read(previous);
+        using var lower = Pixels.Read(next);
+        return AreEquivalent(upper.Data, lower.Data, previous.Width, previous.Height, out _, out _);
     }
 
     public static ScrollFrameMatch Analyze(Bitmap previous, Bitmap next)
+        => Analyze(previous, next, out _);
+
+    internal static ScrollFrameMatch Analyze(Bitmap previous, Bitmap next, out ScrollChrome.Scrollbar scrollbar)
     {
+        scrollbar = default;
         ValidateDimensions(previous, next);
         int width = previous.Width, height = previous.Height;
-        var upper = Pixels(previous);
-        var lower = Pixels(next);
-        if (AreEquivalent(upper, lower, width, height)) return new(ScrollMatchStatus.Duplicate);
+        using var first = Pixels.Read(previous);
+        using var second = Pixels.Read(next);
+        var upper = first.Data;
+        var lower = second.Data;
+        if (AreEquivalent(upper, lower, width, height, out var top, out var bottom)) return new(ScrollMatchStatus.Duplicate);
         var columns = ActiveColumns(upper, lower, width, height);
         if (columns.Length < 4) return new(ScrollMatchStatus.Unmatched);
         int fixedTop = 0, fixedBottom = 0;
         while (fixedTop < height && SameRow(upper, lower, width, fixedTop, columns)) fixedTop++;
         while (fixedBottom < height - fixedTop && SameRow(upper, lower, width, height - fixedBottom - 1, columns)) fixedBottom++;
+        if (fixedTop >= top.Top && fixedTop < top.Bottom)
+        {
+            fixedTop = top.Bottom;
+            while (fixedTop < height - fixedBottom && SameRow(upper, lower, width, fixedTop, columns)) fixedTop++;
+        }
+        if (fixedBottom >= height - bottom.Bottom && fixedBottom < height - bottom.Top)
+        {
+            fixedBottom = height - bottom.Top;
+            while (fixedBottom < height - fixedTop && SameRow(upper, lower, width, height - fixedBottom - 1, columns)) fixedBottom++;
+        }
         int minimumOverlap = Math.Max(Math.Min(height, Math.Max(16, Math.Min(96, height / 5))),
             (height - fixedTop - fixedBottom + 3) / 4);
         var candidates = CandidateShifts(upper, lower, width, height, columns, fixedTop, fixedBottom, minimumOverlap);
@@ -69,6 +88,7 @@ public static class ImageStitcher
         var best = matches[0];
         if (matches.Count > 1 && matches[1].Score <= best.Score + 0.5)
             return new(ScrollMatchStatus.Unmatched);
+        if (best.Shift > 0) scrollbar = ScrollChrome.DetectRightScrollbar(upper, lower, width, height, best.Shift);
         return new(best.Shift > 0 ? ScrollMatchStatus.Matched : ScrollMatchStatus.Upward, best.Shift, fixedTop, fixedBottom);
     }
 
@@ -181,12 +201,13 @@ public static class ImageStitcher
         if (featureCount < 48 || featureRows < 8 || (double)changed / samples > 0.025 || (double)featureChanged / featureCount > 0.04)
             return double.PositiveInfinity;
         double score = (double)featureDifference / (featureCount * 3);
-        if (score > 3.5 || (!includeVerticalFeatures && !MatchesLocalText(upper, lower, width, height, columns, start, end, shift)))
+        if (score > 3.5 || !MatchesLocalText(upper, lower, width, height, columns, start, end, shift, includeVerticalFeatures))
             return double.PositiveInfinity;
         return score;
     }
 
-    private static bool MatchesLocalText(int[] upper, int[] lower, int width, int height, int[] columns, int start, int end, int shift)
+    private static bool MatchesLocalText(int[] upper, int[] lower, int width, int height, int[] columns,
+        int start, int end, int shift, bool verticalFallback)
     {
         var activeTiles = new bool[(width + 15) / 16];
         foreach (int column in columns)
@@ -210,6 +231,11 @@ public static class ImageStitcher
                         int upperColor = upper[upperOffset], lowerColor = lower[lowerOffset];
                         if (!Different(upperColor, upper[upperOffset - 1]) && !Different(lowerColor, lower[lowerOffset - 1])) continue;
                         bool differs = Different(upperColor, lowerColor);
+                        // A tile straddling a banded pane may include a stationary window corner.
+                        // Count the edge as changed only if either screen position also changed
+                        // before alignment. Text-rich candidates still receive the full check.
+                        if (verticalFallback && differs && !Different(upperColor, lower[upperOffset])
+                            && !Different(lowerColor, upper[lowerOffset])) continue;
                         if (differs && (IsThinVerticalBorder(upper, width, height, row + shift, column)
                             || IsThinVerticalBorder(lower, width, height, row, column))) continue;
                         if (column - previousEdge > 2) edgeGroups++;
@@ -245,7 +271,17 @@ public static class ImageStitcher
         return true;
     }
 
-    private static bool AreEquivalent(int[] upper, int[] lower, int width, int height)
+    private static bool AreEquivalent(int[] upper, int[] lower, int width, int height,
+        out Rectangle top, out Rectangle bottom)
+    {
+        top = bottom = Rectangle.Empty;
+        if (ComparePixels(upper, lower, width, height, top, bottom)) return true;
+        top = ScrollChrome.FindBadge(upper, lower, width, height, false) ?? Rectangle.Empty;
+        bottom = ScrollChrome.FindBadge(upper, lower, width, height, true) ?? Rectangle.Empty;
+        return (!top.IsEmpty || !bottom.IsEmpty) && ComparePixels(upper, lower, width, height, top, bottom);
+    }
+
+    private static bool ComparePixels(int[] upper, int[] lower, int width, int height, Rectangle top, Rectangle bottom)
     {
         int step = width * (long)height > 1_000_000 ? 2 : 1;
         int sampleCount = ((width + step - 1) / step) * ((height + step - 1) / step);
@@ -257,12 +293,13 @@ public static class ImageStitcher
             for (int column = 0; column < width; column += step)
             {
                 if (!Different(upper[row * width + column], lower[row * width + column])) continue;
+                if (top.Contains(column, row) || bottom.Contains(column, row)) continue;
                 if (++changed > allowance || ++tileChanges[row / 64 * tileColumns + column / 64] > tileAllowance) return false;
             }
         return true;
     }
 
-    private static bool Different(int left, int right)
+    internal static bool Different(int left, int right)
         => Math.Abs((left & 255) - (right & 255)) > 18
             || Math.Abs(((left >> 8) & 255) - ((right >> 8) & 255)) > 18
             || Math.Abs(((left >> 16) & 255) - ((right >> 16) & 255)) > 18;
@@ -278,17 +315,31 @@ public static class ImageStitcher
         if (previous.Size != next.Size) throw new ArgumentException("滚动截图必须具有相同尺寸。", nameof(next));
     }
 
-    private static int[] Pixels(Bitmap input)
+    private sealed class Pixels(int[] data) : IDisposable
     {
-        using var bitmap = input.Clone(new Rectangle(Point.Empty, input.Size), PixelFormat.Format32bppArgb);
-        var locked = bitmap.LockBits(new Rectangle(Point.Empty, bitmap.Size), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-        try
+        internal int[] Data { get; } = data;
+
+        internal static Pixels Read(Bitmap bitmap)
         {
-            var pixels = new int[bitmap.Width * bitmap.Height];
-            for (int row = 0; row < bitmap.Height; row++)
-                Marshal.Copy(IntPtr.Add(locked.Scan0, row * locked.Stride), pixels, row * bitmap.Width, bitmap.Width);
-            return pixels;
+            int width = bitmap.Width, height = bitmap.Height;
+            var pixels = new Pixels(ArrayPool<int>.Shared.Rent(checked(width * height)));
+            try
+            {
+                var locked = bitmap.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+                try
+                {
+                    if (locked.Stride == width * 4) Marshal.Copy(locked.Scan0, pixels.Data, 0, width * height);
+                    else
+                        for (int row = 0; row < height; row++)
+                            Marshal.Copy(IntPtr.Add(locked.Scan0, row * locked.Stride), pixels.Data, row * width, width);
+                }
+                finally { bitmap.UnlockBits(locked); }
+                return pixels;
+            }
+            catch { pixels.Dispose(); throw; }
         }
-        finally { bitmap.UnlockBits(locked); }
+
+        // Do not expose captured pixels to unrelated users of the shared pool.
+        public void Dispose() => ArrayPool<int>.Shared.Return(Data, clearArray: true);
     }
 }

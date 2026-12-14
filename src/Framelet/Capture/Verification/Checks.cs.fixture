@@ -68,6 +68,8 @@ internal static class CaptureChecks
             using var singlePixel = CaptureGeometry.CropSelection(document, new Rectangle(50, 50, 1, 1), null);
             Equal(singlePixel.GetPixel(0, 0).ToArgb(), document.GetPixel(50, 50).ToArgb(), "explicit one pixel crop is supported");
             CheckTargetPicking();
+            CheckScreenWorkflows();
+            CheckContainerLayers();
             CheckScrollingLifetime();
             checks += StitchingChecks.Run();
             checks += ScrollingCaptureChecks.Run();
@@ -121,9 +123,164 @@ internal static class CaptureChecks
         True(keyboardPicker.SelectedBounds == screens[1].Bounds, "Tab can select another monitor without moving physical cursor");
         keyMethod.Invoke(keyboardPicker, [new Message(), Keys.Shift | Keys.Tab]);
         True(keyboardPicker.SelectedBounds == screens[0].Bounds, "Shift+Tab cycles back to previous monitor");
+        using var across = new CaptureSelection(CaptureMode.Rectangle, Size.Empty, desktop, frozen, screens, []);
+        Click(across, new Point(30, 30));
+        Move(across, new Point(59, 50));
+        Mouse(across, "OnMouseUp", MouseButtons.Left, new Point(240, 100));
+        True(across.SelectedBounds == new Rectangle(-130, -10, 211, 71),
+            "cross-screen drag uses the release coordinates even when the last move was coalesced");
         using var transparentOverlay = new TransparentTestOverlay { Text = "Framelet transparent picker regression", Bounds = new Rectangle(100, 100, 200, 120), ShowInTaskbar = false };
         transparentOverlay.Show();
         True(!NativeCapture.SnapshotWindows().Any(target => target.Label.StartsWith(transparentOverlay.Text)), "pass-through overlay must not hide selectable windows");
+    }
+
+    private static void Key(CaptureSelection picker, Keys key)
+        => typeof(CaptureSelection).GetMethod("ProcessCmdKey", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(picker, [new Message(), key]);
+
+    private static void Drag(CaptureSelection picker, Point from, Point to)
+    {
+        Click(picker, from);
+        Move(picker, to);
+        Mouse(picker, "OnMouseUp", MouseButtons.Left, to);
+    }
+
+    private static void CheckScreenWorkflows()
+    {
+        var desktop = new Rectangle(-900, -160, 1700, 820);
+        CaptureTarget[] screens = [
+            new(new Rectangle(-900, -160, 900, 540), "左屏", Dpi: 144, Device: "A"),
+            new(new Rectangle(0, 80, 800, 580), "右屏", Dpi: 96, Device: "B")];
+        CaptureTarget[] windows = [
+            new(new Rectangle(-810, -140, 770, 440), "文章"),
+            new(new Rectangle(20, 100, 700, 460), "表格")];
+        using var frozen = new Bitmap(desktop.Width, desktop.Height);
+        using (var g = Graphics.FromImage(frozen)) g.Clear(Color.CornflowerBlue);
+        True(CaptureTargets.SameLayout(screens, [screens[1], screens[0]]), "enumeration order alone does not change screen geometry");
+        True(!CaptureTargets.SameLayout(screens, [screens[0]]), "disconnected screen invalidates repeated geometry");
+        True(!CaptureTargets.SameLayout(screens, [screens[0], screens[1] with { Dpi = 192 }]), "DPI change invalidates repeated geometry");
+        True(CaptureTargets.WheelAnchor(screens, new Rectangle(10, -50, 120, 90)) == null, "dead space has no wheel target");
+        var acrossGap = new Rectangle(-200, -140, 500, 300);
+        var validAnchor = CaptureTargets.WheelAnchor(screens, acrossGap);
+        True(validAnchor.HasValue && screens[0].Bounds.Contains(validAnchor.Value) && acrossGap.Contains(validAnchor.Value),
+            "an off-screen center falls back to the largest visible intersection");
+        var lens = CaptureLayout.Magnifier(screens[0].Bounds, new Point(-2, -150), new Size(267, 180), 36);
+        True(screens[0].Bounds.Contains(lens), "150% magnifier stays on active negative-coordinate monitor");
+        True(CaptureSelection.MonitorCaption(screens[0]) == "左屏   900 × 540 · 150%" &&
+            CaptureSelection.MonitorCaption(screens[1]) == "右屏   800 × 580 · 100%",
+            "HUD identifies each monitor with physical size and independent scaling");
+
+        using var gap = new CaptureSelection(CaptureMode.Rectangle, Size.Empty, desktop, frozen, screens, []);
+        Drag(gap, new Point(920, 50), new Point(1200, 200));
+        True(gap.DialogResult == DialogResult.None, "drag wholly in a monitor gap cannot be accepted");
+        using var empty = new CaptureSelection(CaptureMode.WindowObject, Size.Empty, desktop, frozen, screens, []);
+        Click(empty, new Point(300, 300));
+        True(empty.DialogResult == DialogResult.None && empty.SelectedBounds.IsEmpty, "no window target never expands to the full desktop");
+
+        var point = new Point(280, 260);
+        using var clickPicker = new CaptureSelection(CaptureMode.Rectangle, Size.Empty, desktop, frozen, screens, windows, reviewSelection: true);
+        Move(clickPicker, point);
+        var hover = clickPicker.SelectedBounds;
+        Drag(clickPicker, point, point);
+        True(hover == windows[0].Bounds && clickPicker.SelectedBounds == hover && clickPicker.DialogResult == DialogResult.None,
+            "one click selects exactly the highlighted window and allows further adjustments");
+        Key(clickPicker, Keys.Control | Keys.S);
+        True(clickPicker.DialogResult == DialogResult.OK && clickPicker.Action == CaptureAction.Save, "Ctrl+S selects save");
+        using var corners = new CaptureSelection(CaptureMode.Rectangle, Size.Empty, desktop, frozen, screens, windows, reviewSelection: true);
+        Move(corners, point);
+        Key(corners, Keys.Space);
+        Key(corners, Keys.Shift | Keys.Right);
+        Key(corners, Keys.Down);
+        Key(corners, Keys.Enter);
+        True(corners.SelectedBounds == new Rectangle(-620, 100, 11, 2), "Space starts a precise region instead of a window");
+        Key(corners, Keys.P);
+        True(corners.Action == CaptureAction.Pin, "P selects pin");
+        using var quick = new CaptureSelection(CaptureMode.Rectangle, Size.Empty, desktop, frozen, screens, windows);
+        Drag(quick, point, point);
+        True(quick.DialogResult == DialogResult.None && quick.SelectedBounds.Size == new Size(1, 1),
+            "quick mode still allows two independent corner clicks");
+        Drag(quick, new Point(320, 270), new Point(320, 270));
+        True(quick.DialogResult == DialogResult.OK && quick.SelectedBounds == new Rectangle(-620, 100, 41, 11),
+            "quick mode completes on second click with no review");
+
+        using var picker = new CaptureSelection(CaptureMode.Rectangle, Size.Empty, desktop, frozen, screens, windows, reviewSelection: true);
+        Drag(picker, new Point(100, 60), new Point(590, 280));
+        Equal(picker.SelectedBounds.Width, 491, "rectangle review preserves exact inclusive pixel bounds");
+        True(picker.DialogResult == DialogResult.None, "release enters review instead of exporting");
+        var toolbar = picker.Controls["CaptureActions"]!;
+        True(screens[0].Bounds.Contains(new Rectangle(toolbar.Left + desktop.X, toolbar.Top + desktop.Y, toolbar.Width, toolbar.Height)),
+            "mixed-DPI action row stays on the drag-end screen");
+        True(toolbar.Controls.Count == 9 && toolbar.Controls.Cast<Control>().All(button => toolbar.ClientRectangle.Contains(button.Bounds)),
+            "all review controls fit including additional actions");
+        Drag(picker, new Point(590, 140), new Point(620, 140));
+        Equal(picker.SelectedBounds.Width, 521, "right-edge drag resizes after release");
+        Drag(picker, new Point(400, 170), new Point(431, 197));
+        True(picker.SelectedBounds == new Rectangle(-769, -73, 521, 221), "interior drag moves without resizing");
+        Key(picker, Keys.Control | Keys.C);
+        True(picker.DialogResult == DialogResult.OK && picker.Action == CaptureAction.Copy, "copy command overrides default output");
+
+        using var longPicker = new CaptureSelection(CaptureMode.Rectangle, Size.Empty, desktop, frozen, screens, windows, reviewSelection: true);
+        Drag(longPicker, new Point(210, 150), new Point(1240, 480));
+        Key(longPicker, Keys.L);
+        True(longPicker.Scrolling && longPicker.DialogResult == DialogResult.None, "rectangle can switch to scrolling without recapture");
+        var before = longPicker.SelectedBounds;
+        Drag(longPicker, new Point(1030, 300), new Point(1030, 300));
+        True(longPicker.SelectedPoint == new Point(130, 140), "scroll click independently selects the other pane");
+        Key(longPicker, Keys.Control | Keys.Right);
+        True(longPicker.SelectedBounds == before && longPicker.SelectedPoint == new Point(131, 140),
+            "nudging the wheel target preserves the screenshot bounds");
+        Key(longPicker, Keys.Enter);
+        True(longPicker.DialogResult == DialogResult.OK, "confirmed wheel anchor is accepted");
+    }
+
+    private static void CheckContainerLayers()
+    {
+        // Use only our own HWNDs; the picker's pixels are a synthetic bitmap.
+        using var host = new Form { ClientSize = new Size(410, 290), StartPosition = FormStartPosition.CenterScreen, ShowInTaskbar = false };
+        var pane = new Panel { Bounds = new Rectangle(10, 20, 350, 210) };
+        var widget = new Button { Bounds = new Rectangle(20, 15, 128, 50) };
+        pane.Controls.Add(widget);
+        host.Controls.Add(pane);
+        host.Show();
+        var desktop = host.Bounds;
+        using var frozen = new Bitmap(desktop.Width, desktop.Height);
+        var root = new CaptureTarget(desktop, "主窗口", host.Handle);
+        using var picker = new CaptureSelection(CaptureMode.WindowObject, Size.Empty, desktop, frozen,
+            [new CaptureTarget(desktop, "屏幕")], [root, new CaptureTarget(desktop, "被遮挡的窗口")]);
+        var pixel = widget.PointToScreen(new Point(10, 10));
+        var pointer = new Point(pixel.X - desktop.Left, pixel.Y - desktop.Top);
+        Move(picker, pointer);
+        True(picker.SelectedBounds == pane.RectangleToScreen(widget.Bounds), "nested control is the initial object target");
+        Key(picker, Keys.Shift | Keys.Tab);
+        True(picker.SelectedBounds == host.RectangleToScreen(pane.Bounds), "Shift+Tab picks the enclosing pane");
+        Key(picker, Keys.Shift | Keys.Tab);
+        True(picker.SelectedBounds == desktop, "cycling up reaches only the visible root");
+        Key(picker, Keys.Tab);
+        Click(picker, pointer);
+        True(picker.DialogResult == DialogResult.OK && picker.SelectedBounds == host.RectangleToScreen(pane.Bounds),
+            "confirm keeps the explicitly chosen container");
+        using var standard = new CaptureSelection(CaptureMode.Rectangle, Size.Empty, desktop, frozen,
+            [new CaptureTarget(desktop, "屏幕")], [root], reviewSelection: true);
+        Move(standard, pointer);
+        Key(standard, Keys.Tab);
+        Drag(standard, pointer, pointer);
+        True(standard.SelectedBounds == host.RectangleToScreen(pane.Bounds),
+            "standard screenshot honors Tab-selected container on click");
+        Key(standard, Keys.O);
+        True(standard.Action == CaptureAction.Ocr && standard.DialogResult == DialogResult.OK, "O selects text recognition");
+        using var scrolling = new CaptureSelection(CaptureMode.Rectangle, Size.Empty, desktop, frozen,
+            [new CaptureTarget(desktop, "屏幕")], [root], scrolling: true);
+        Drag(scrolling, new Point(2, 2), new Point(desktop.Width - 3, desktop.Height - 3));
+        var crop = scrolling.SelectedBounds;
+        Drag(scrolling, pointer, pointer);
+        True(scrolling.ScrollLayer?.Handle == widget.Handle && scrolling.SelectedBounds == crop,
+            "scroll indicator identifies the inner control separately from the image bounds");
+        True(scrolling.ScrollLayerUnchanged(), "unchanged nested layer can receive scrolling");
+        widget.Visible = false;
+        True(!scrolling.ScrollLayerUnchanged(), "hiding a child cannot silently transfer its wheel anchor to the parent");
+        Drag(scrolling, pointer, pointer);
+        True(scrolling.ScrollLayer?.Handle == pane.Handle && scrolling.ScrollLayerUnchanged(),
+            "a new explicit selection can target the remaining container");
     }
 
     private static void CheckScrollingLifetime()

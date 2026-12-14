@@ -26,6 +26,11 @@ public sealed class EditorForm : Form
     private readonly List<ImageTab> images = [];
     private readonly List<Image> icons = [];
     private readonly List<ToolStripItem> requiresImage = [];
+    private readonly Dictionary<AnnotationTool, ToolStripButton> annotationActions = [];
+    private readonly ToolStripDropDownButton styleMenu = new("样式") { AccessibleName = "标注样式",
+        TextImageRelation = TextImageRelation.ImageAboveText, DisplayStyle = ToolStripItemDisplayStyle.ImageAndText };
+    private readonly Bitmap styleSwatch = new(24, 24);
+    private Color shownColor;
     private readonly ToolStripMenuItem undoMenu;
     private readonly ToolStripMenuItem redoMenu;
     private readonly ToolStripButton cropButton;
@@ -33,6 +38,7 @@ public sealed class EditorForm : Form
     private readonly ToolStripButton copyAction;
     private readonly ToolStripButton saveAction;
     private bool closing;
+    private bool shownOnce;
     private int imageSequence;
 
     private ImageTab? Current => images.FirstOrDefault(x => x.Page == tabs.SelectedTab);
@@ -65,7 +71,7 @@ public sealed class EditorForm : Form
             CanOverflow = true, ImageScalingSize = new Size(24, 24), Margin = Padding.Empty, Padding = new Padding(4, 3, 4, 3),
             BackColor = BrandTheme.Surface, ForeColor = BrandTheme.Ink, Renderer = BrandTheme.CreateToolStripRenderer() };
         tabs = new TabControl { Name = "EditorTabs", Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = new Point(16, 4),
-            DrawMode = TabDrawMode.OwnerDrawFixed, SizeMode = TabSizeMode.Normal, ItemSize = new Size(150, 28) };
+            DrawMode = TabDrawMode.OwnerDrawFixed, SizeMode = TabSizeMode.Fixed, ItemSize = new Size(160, 28) };
         tabs.DrawItem += DrawTab;
         tabs.MouseDown += TabMouseDown;
         tabs.SelectedIndexChanged += (_, _) => UpdateState();
@@ -90,7 +96,10 @@ public sealed class EditorForm : Form
         file.DropDownItems.Add(new ToolStripSeparator());
         Item(file, "保存", () => SaveCurrent(false), Keys.Control | Keys.S, "save");
         Item(file, "另存为…", () => SaveCurrent(true), Keys.Control | Keys.Shift | Keys.S);
+        Item(file, "导出无损 WebP…", ExportWebP);
         Item(file, "导出为 PDF…", ExportPdf, Keys.None, "pdf");
+        Item(file, "长图分页 PDF…", () => ExportLongImage(true), Keys.None, "pdf");
+        Item(file, "长图分段 PNG…", () => ExportLongImage(false), Keys.None, "combine");
         file.DropDownItems.Add(new ToolStripSeparator());
         Item(file, "打印…", Print, Keys.Control | Keys.P, "print");
         file.DropDownItems.Add(new ToolStripSeparator());
@@ -117,7 +126,8 @@ public sealed class EditorForm : Form
         Item(edit, "全选", () => Current?.Canvas.SelectAll(), Keys.Control | Keys.A, "select");
         Item(edit, "取消选择", () => Current?.Canvas.ClearSelection()).ShortcutKeyDisplayString = "Esc";
         Item(edit, "裁剪到选区", Crop, Keys.Control | Keys.R, "crop");
-        Item(edit, "绘图与标注…", Draw, Keys.Control | Keys.D, "draw");
+        Item(edit, "箭头标注", () => BeginAnnotation(), Keys.Control | Keys.D, "arrow");
+        Item(edit, "独立标注窗口…", Draw, Keys.Control | Keys.Shift | Keys.D, "draw");
         Item(edit, "调整大小…", ResizeImage, Keys.Control | Keys.M, "resize");
         var color = new ToolStripMenuItem("色彩调整(&C)"); imageMenu.DropDownItems.Add(color);
         Item(color, "灰度", () => Current?.Document.Grayscale());
@@ -127,6 +137,7 @@ public sealed class EditorForm : Form
         Item(effects, "添加边缘…", Border, Keys.None, "border");
         Item(effects, "添加标题…", Caption, Keys.None, "caption");
         Item(effects, "马赛克选区", Mosaic, Keys.None, "mosaic");
+        Item(effects, "实心遮挡", () => BeginAnnotation(AnnotationTool.Redact), Keys.None, "redact");
         effects.DropDownItems.Add(new ToolStripSeparator());
         Item(effects, "顺时针旋转 90°", () => Current?.Document.Rotate(RotateFlipType.Rotate90FlipNone), Keys.None, "rotate");
         Item(effects, "逆时针旋转 90°", () => Current?.Document.Rotate(RotateFlipType.Rotate270FlipNone));
@@ -137,8 +148,9 @@ public sealed class EditorForm : Form
         Item(view, "缩小", () => Zoom(.8f), Keys.Control | Keys.OemMinus, "zoomOut");
         Item(view, "实际大小 (100%)", () => { if (Current != null) Current.Canvas.Zoom = 1; }, Keys.Control | Keys.D0, "100");
         Item(view, "适合窗口", () => Current?.Canvas.Fit(), Keys.Control | Keys.D9);
+        Item(view, "适合宽度", () => Current?.Canvas.FitWidth(), Keys.Control | Keys.D8);
         var background = new ToolStripMenuItem("工作区背景"); view.DropDownItems.Add(background);
-        foreach (var entry in new[] { ("柔雾绿", BrandTheme.Canvas), ("暖白", BrandTheme.Background), ("深墨绿", BrandTheme.Ink) })
+        foreach (var entry in new[] { ("跟随主题", BrandTheme.Canvas), ("浅灰蓝", Color.FromArgb(232, 238, 249)), ("纯白", Color.White), ("深蓝灰", Color.FromArgb(26, 36, 55)) })
             Item(background, entry.Item1, () => { foreach (var tab in images) tab.Canvas.BackColor = entry.Item2; });
         var tabMenu = new ToolStripMenuItem("图像标签(&B)"); view.DropDownItems.Add(tabMenu);
         Item(tabMenu, "下一个图像", () => ChangeTab(1), Keys.Control | Keys.Tab);
@@ -151,35 +163,42 @@ public sealed class EditorForm : Form
         settings.DropDownOpening += (_, _) => applicationSettings.Enabled = SettingsRequested != null;
         Item(help, "编辑器快捷键", ShowHelp, Keys.F1, null, false);
 
-        Button("打开", "open", OpenImages, "打开图像 (Ctrl+O)", false);
+        copyAction = Button("复制", "copy", Copy, "复制图像或选区 (Ctrl+C)", tint: Color.White);
+        copyAction.BackColor = BrandTheme.Accent;
+        copyAction.ForeColor = Color.White;
         saveAction = Button("保存", "save", () => SaveCurrent(false), "保存图像 (Ctrl+S)");
+        copyAction.Overflow = saveAction.Overflow = ToolStripItemOverflow.Never;
         Separator();
-        Button("选择", "select", () => { if (Current != null) { Current.Canvas.Tool = AnnotationTool.Select; Current.Canvas.Focus(); message.Text = "拖动选择区域；选择后可裁剪、复制或马赛克"; } }, "矩形选择");
+        AddTool(AnnotationTool.Select, "选择", "select", "框选区域，或点选标注后拖动、修改、删除 (Esc)");
+        AddTool(AnnotationTool.Arrow, "箭头", "arrow", "拖动绘制箭头 (Ctrl+D)");
+        AddTool(AnnotationTool.Rectangle, "矩形", "rectangle", "拖动绘制矩形，Shift 绘制正方形");
+        AddTool(AnnotationTool.Text, "文字", "text", "单击输入文字，回车完成，Shift + 回车换行");
+        AddTool(AnnotationTool.Number, "编号", "number", "单击连续编号");
+        AddTool(AnnotationTool.Redact, "遮挡", "redact", "选区或拖动实心涂黑，合并已有标注。导出后不可移除");
+        AddTool(AnnotationTool.Highlight, "高亮", "highlight", "框选需要强调的内容");
+        AddTool(AnnotationTool.Pen, "画笔", "draw", "自由绘制");
+        AddTool(AnnotationTool.Line, "直线", "line", "拖动绘制直线");
+        AddTool(AnnotationTool.Ellipse, "椭圆", "ellipse", "拖动绘制椭圆，Shift 绘制正圆");
+        AddTool(AnnotationTool.Mosaic, "马赛克", "mosaic", "遮挡选区或直接拖动覆盖，合并已有标注");
+        AddStyleMenu();
+        cropButton = Button("裁剪", "crop", Crop, "裁剪到选区 (Ctrl+R)");
+        Separator();
+        Button("适宽", "fitWidth", () => Current?.Canvas.FitWidth(), "按画布宽度阅读 (Ctrl+8)");
+        Button("全图", "fit", () => Current?.Canvas.Fit(), "查看完整图像 (Ctrl+9)");
         Button("放大", "zoomIn", () => Zoom(1.25f), "放大图像 (Ctrl++)");
         Button("缩小", "zoomOut", () => Zoom(.8f), "缩小图像 (Ctrl+-)");
         Button("100%", "100", () => { if (Current != null) Current.Canvas.Zoom = 1; }, "实际大小 (Ctrl+0)");
         Separator();
-        Button("标注", "draw", Draw, "箭头、文字、矩形、画笔、编号、高亮、马赛克 (Ctrl+D)");
-        Button("标题", "caption", Caption, "添加标题");
-        Button("边缘", "border", Border, "添加边缘");
-        Button("大小", "resize", ResizeImage, "调整大小 (Ctrl+M)");
-        Button("马赛克", "mosaic", Mosaic, "马赛克遮挡选区");
-        Separator();
-        cropButton = Button("裁剪", "crop", Crop, "裁剪到选区 (Ctrl+R)");
+        Button("打开", "open", OpenImages, "打开图像 (Ctrl+O)", false);
         Button("剪切", "cut", Cut, "剪切选区 (Ctrl+X)");
-        copyAction = Button("复制", "copy", Copy, "复制图像或选区 (Ctrl+C)");
         Button("粘贴", "paste", Paste, "粘贴为新图像 (Ctrl+V)", false);
-        Separator();
-        Button("打印", "print", Print, "打印图像 (Ctrl+P)");
-        Button("PDF", "pdf", ExportPdf, "导出为 PDF");
-        Button("合并", "combine", CombineImages, "合并已打开图像");
-        Button("关闭", "close", CloseCurrent, "关闭当前图像 (Ctrl+W)");
         // History actions share the menu row and stay visible when the main toolbar overflows.
         AddHistoryButton("redo", "重做", () => Current?.Document.Redo(), "重做 (Ctrl+Y)");
         AddHistoryButton("undo", "撤销", () => Current?.Document.Undo(), "撤销 (Ctrl+Z)");
 
         DragEnter += (_, e) => { if (e.Data?.GetDataPresent(DataFormats.FileDrop) == true) e.Effect = DragDropEffects.Copy; };
         DragDrop += (_, e) => { if (e.Data?.GetData(DataFormats.FileDrop) is string[] paths) foreach (var path in paths) OpenPath(path); };
+        Shown += (_, _) => shownOnce = true;
         AddImage(image, filePath);
         FormClosing += ConfirmFormClosing;
         ResumeLayout(true);
@@ -193,10 +212,11 @@ public sealed class EditorForm : Form
         var page = new TabPage(name) { BackColor = BrandTheme.Canvas, Padding = Padding.Empty };
         var canvas = new ImageCanvas
         {
-            Dock = DockStyle.Fill, Document = document, AllowEdgeCropping = true,
+            Dock = DockStyle.Fill, Document = document, AllowEdgeCropping = true, StrokeColor = Color.FromArgb(227, 67, 56),
             AccessibleName = "图像编辑画布", AccessibleDescription = "拖动图像四边或四角直接裁切，松开应用；Esc 取消，Ctrl+Z 撤销。图像内部拖动选择区域。"
         };
         page.Controls.Add(canvas);
+        page.Controls.Add(new ImageNavigator(canvas, document));
         var imageTab = new ImageTab(document, canvas, page, name);
         images.Add(imageTab);
         canvas.SelectionChanged += (_, _) => UpdateState();
@@ -205,12 +225,93 @@ public sealed class EditorForm : Form
         canvas.OperationFailed += ShowError;
         canvas.ImagePointerMoved += position =>
         {
-            if (Current == imageTab && !canvas.HasSelection && !canvas.IsCropping)
+            if (Current == imageTab && !canvas.HasSelection && !canvas.IsCropping && canvas.Tool == AnnotationTool.Select && canvas.SelectedMark == null)
                 message.Text = $"{position.X}, {position.Y}    ·    拖动图像边缘直接裁切；内部拖动选择区域";
         };
         document.Changed += (_, _) => UpdateState();
         tabs.TabPages.Add(page); tabs.SelectedTab = page;
+        if (image.Height >= 1200 && image.Height >= image.Width * 2L)
+        {
+            void ReadLongImage() { canvas.FitWidth(); canvas.Seek(0); }
+            if (Visible || shownOnce) ReadLongImage();
+            else Shown += FirstView;
+            void FirstView(object? sender, EventArgs args)
+            {
+                Shown -= FirstView;
+                if (!canvas.IsDisposed) ReadLongImage();
+            }
+        }
         UpdateState();
+    }
+
+    internal void BeginAnnotation(AnnotationTool tool = AnnotationTool.Arrow)
+    {
+        if (Current is not { } tab) return;
+        tab.Canvas.CommitText();
+        if (tool == AnnotationTool.Redact && tab.Canvas.HasSelection)
+        {
+            tab.Document.Redact(tab.Canvas.Selection);
+            tab.Canvas.ClearSelection();
+            return;
+        }
+        if (tool == AnnotationTool.Mosaic && tab.Canvas.HasSelection) { Mosaic(); return; }
+        tab.Canvas.Tool = tool;
+        tab.Canvas.Focus();
+    }
+
+    private void AddTool(AnnotationTool tool, string label, string icon, string tip) =>
+        annotationActions.Add(tool, Button(label, icon, () => BeginAnnotation(tool), tip));
+
+    private void AddStyleMenu()
+    {
+        icons.Add(styleSwatch);
+        styleMenu.Image = styleSwatch;
+        toolbar.Items.Add(styleMenu);
+        requiresImage.Add(styleMenu);
+        foreach (var item in new[] { ("朱红", Color.FromArgb(227, 67, 56)), ("蓝色", Color.FromArgb(31, 101, 232)),
+                     ("金黄", Color.FromArgb(255, 193, 38)), ("绿色", Color.SeaGreen), ("白色", Color.White), ("墨黑", Color.FromArgb(21, 31, 48)) })
+        {
+            var swatch = new Bitmap(16, 16);
+            using (var g = Graphics.FromImage(swatch)) { g.Clear(item.Item2); g.DrawRectangle(Pens.Gray, 0, 0, 15, 15); }
+            icons.Add(swatch);
+            styleMenu.DropDownItems.Add(item.Item1, swatch, (_, _) => Current?.Canvas.Restyle(color: item.Item2));
+        }
+        styleMenu.DropDownItems.Add("自定义颜色…", null, (_, _) =>
+        {
+            if (Current is not { } tab) return;
+            using var dialog = new ColorDialog { Color = tab.Canvas.SelectedMark?.Color ?? tab.Canvas.StrokeColor, FullOpen = true };
+            if (dialog.ShowDialog(this) == DialogResult.OK) tab.Canvas.Restyle(color: dialog.Color);
+        });
+        styleMenu.DropDownItems.Add(new ToolStripSeparator());
+        styleMenu.DropDownItems.Add("线宽…", null, (_, _) =>
+        {
+            if (Current is not { } tab) return;
+            int? value = EditorDialogs.Value(this, "标注样式", "线宽（像素）", (int)(tab.Canvas.SelectedMark?.Width ?? tab.Canvas.StrokeWidth), 1, 30);
+            if (value.HasValue) tab.Canvas.Restyle(width: value);
+        });
+        styleMenu.DropDownItems.Add("字号…", null, (_, _) =>
+        {
+            if (Current is not { } tab) return;
+            int? value = EditorDialogs.Value(this, "标注样式", "字号（像素）", (int)(tab.Canvas.SelectedMark?.FontSize ?? tab.Canvas.TextSize), 8, 150);
+            if (value.HasValue) tab.Canvas.Restyle(size: value);
+        });
+    }
+
+    private void UpdateStyle(ImageCanvas canvas)
+    {
+        var mark = canvas.SelectedMark;
+        var color = mark?.Color ?? canvas.StrokeColor;
+        styleMenu.ToolTipText = $"#{color.R:X2}{color.G:X2}{color.B:X2} · 线宽 {mark?.Width ?? canvas.StrokeWidth} · 字号 {mark?.FontSize ?? canvas.TextSize}";
+        if (shownColor == color) return;
+        shownColor = color;
+        using var g = Graphics.FromImage(styleSwatch);
+        g.Clear(Color.Transparent);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using var brush = new SolidBrush(color);
+        using var pen = new Pen(BrandTheme.Border, 1);
+        g.FillEllipse(brush, 3, 3, 18, 18);
+        g.DrawEllipse(pen, 3, 3, 18, 18);
+        styleMenu.Invalidate();
     }
 
     private ToolStripMenuItem TopMenu(string text)
@@ -226,9 +327,9 @@ public sealed class EditorForm : Form
         if (needsImage) requiresImage.Add(item); return item;
     }
 
-    private ToolStripButton Button(string text, string iconName, Action action, string tip, bool needsImage = true)
+    private ToolStripButton Button(string text, string iconName, Action action, string tip, bool needsImage = true, Color? tint = null)
     {
-        var icon = EditorIcons.Make(iconName, 24); icons.Add(icon);
+        var icon = EditorIcons.Make(iconName, 24, tint); icons.Add(icon);
         var button = new ToolStripButton(text, icon) { DisplayStyle = ToolStripItemDisplayStyle.ImageAndText, TextImageRelation = TextImageRelation.ImageAboveText,
             AutoSize = true, Padding = new Padding(6, 2, 6, 2), Margin = new Padding(1, 0, 1, 0), ToolTipText = tip, AccessibleName = text == "100%" ? "实际大小" : text,
             Tag = iconName, ForeColor = BrandTheme.Ink, Overflow = ToolStripItemOverflow.AsNeeded };
@@ -255,7 +356,8 @@ public sealed class EditorForm : Form
         foreach (var tab in images)
         {
             string label = tab.Document.FilePath is null ? tab.Name : Path.GetFileName(tab.Document.FilePath);
-            tab.Page.Text = label + (tab.Document.IsDirty ? " *" : "");
+            var tabText = label + (tab.Document.IsDirty ? " *" : "");
+            if (tab.Page.Text != tabText) tab.Page.Text = tabText;
         }
         tabs.Invalidate();
         if (undoMenu != null) undoMenu.Enabled = current?.Document.CanUndo == true;
@@ -263,6 +365,7 @@ public sealed class EditorForm : Form
         if (cropButton != null) cropButton.Enabled = current?.Canvas.HasSelection == true;
         if (cutMenu != null) cutMenu.Enabled = current?.Canvas.HasSelection == true;
         copyAction.Enabled = saveAction.Enabled = current != null;
+        foreach (var (tool, action) in annotationActions) action.Checked = current?.Canvas.Tool == tool;
         foreach (ToolStripItem item in toolbar.Items.Cast<ToolStripItem>().Concat(menu.Items.Cast<ToolStripItem>()))
         {
             if (item.Tag as string == "undo") item.Enabled = current?.Document.CanUndo == true;
@@ -275,14 +378,20 @@ public sealed class EditorForm : Form
             Text = BrandTheme.Name + " · 图像编辑器"; return;
         }
         var image = current.Document.Image;
+        UpdateStyle(current.Canvas);
         details.Text = $"{image.Width:N0} × {image.Height:N0} 像素";
-        zoomStatus.Text = current.Canvas.Zoom == 1 ? "实际大小 · 100%" : $"缩放 {current.Canvas.Zoom:P0}";
+        zoomStatus.Text = current.Canvas.Zoom == 1 ? "实际大小 · 100%" : $"缩放 {current.Canvas.Zoom:0.#%}";
         message.Text = current.Canvas.IsCropping
             ? $"保留 {current.Canvas.CropPreview.Width} × {current.Canvas.CropPreview.Height}    ·    松开鼠标裁切；Esc / 右键取消；裁切后 Ctrl+Z 撤销"
+            : current.Canvas.SelectedMark != null
+            ? "拖动移动 · 样式调整外观 · 双击修改文字 · Delete 删除"
+            : current.Canvas.Tool != AnnotationTool.Select && annotationActions.TryGetValue(current.Canvas.Tool, out var active)
+            ? active.ToolTipText + " · Esc 返回选择"
             : current.Canvas.HasSelection
             ? $"选区 {current.Canvas.Selection.Width} × {current.Canvas.Selection.Height}    ·    可裁剪、复制或添加马赛克"
             : "拖动图像边缘直接裁切；内部选择区域；Ctrl + 滚轮缩放，中键平移";
-        Text = $"{current.Page.Text} — {BrandTheme.Name}";
+        string title = $"{current.Page.Text} — {BrandTheme.Name}";
+        if (Text != title) Text = title;
     }
 
     private void DrawTab(object? sender, DrawItemEventArgs e)
@@ -330,6 +439,7 @@ public sealed class EditorForm : Form
 
     private bool SaveTab(ImageTab tab, bool saveAs, bool pdf = false)
     {
+        tab.Canvas.CommitText();
         string? path = saveAs ? null : tab.Document.FilePath;
         if (path == null || pdf)
         {
@@ -354,9 +464,62 @@ public sealed class EditorForm : Form
     private void SaveCurrent(bool saveAs) { if (Current != null) SaveTab(Current, saveAs); }
     private void ExportPdf() { if (Current != null) SaveTab(Current, true, true); }
 
+    private async void ExportWebP()
+    {
+        if (Current is not { } tab) return;
+        try
+        {
+            tab.Canvas.CommitText();
+            using var file = new SaveFileDialog { Title = "导出无损 WebP（需要 FFmpeg）",
+                Filter = "WebP 图像|*.webp", DefaultExt = "webp", OverwritePrompt = true,
+                FileName = Path.GetFileNameWithoutExtension(tab.Document.FilePath ?? tab.Name) + ".webp" };
+            if (file.ShowDialog(this) != DialogResult.OK) return;
+            message.Text = "正在导出 WebP…";
+            Enabled = false;
+            await WebPExport.SaveAsync(tab.Document, file.FileName, RecorderPreferences.Load().FFmpegPath);
+            if (!IsDisposed) message.Text = "已导出 · " + Path.GetFileName(file.FileName);
+        }
+        catch (Exception ex)
+        {
+            if (IsDisposed) return;
+            message.Text = "WebP 导出未完成";
+            Enabled = true;
+            ShowError(ex);
+        }
+        finally { if (!IsDisposed) Enabled = true; }
+    }
+
+    private void ExportLongImage(bool pdf)
+    {
+        if (Current is not { } tab) return;
+        tab.Canvas.CommitText();
+        int height = tab.Document.Image.Height;
+        int min = Math.Min(100, height);
+        int suggestion = Math.Clamp(pdf ? (int)Math.Round(tab.Document.Image.Width * Math.Sqrt(2)) : 2000, min, height);
+        var value = EditorDialogs.Value(this, pdf ? "长图分页 PDF" : "长图分段 PNG", "每段高度（像素）", suggestion, min, height);
+        if (!value.HasValue) return;
+        var name = Path.GetFileNameWithoutExtension(tab.Document.FilePath ?? tab.Name);
+        if (pdf)
+        {
+            using var file = new SaveFileDialog { Title = "长图分页 PDF", Filter = "PDF 文档|*.pdf", FileName = name + ".pdf" };
+            if (file.ShowDialog(this) != DialogResult.OK) return;
+            tab.Document.ExportPagedPdf(file.FileName, value.Value);
+            message.Text = $"已导出 {(height - 1) / value.Value + 1} 页 · {file.FileName}";
+        }
+        else
+        {
+            using var folder = new FolderBrowserDialog { Description = "选择位置，分段图片将保存到新建的子文件夹", UseDescriptionForTitle = true };
+            if (folder.ShowDialog(this) != DialogResult.OK) return;
+            var destination = Path.Combine(folder.SelectedPath, $"{name}-分段-{DateTime.Now:yyyyMMdd-HHmmss}");
+            int count = tab.Document.ExportPngSlices(destination, value.Value);
+            message.Text = $"已导出 {count} 张 · {destination}";
+        }
+    }
+
     private void Copy()
     {
         if (Current == null) return;
+        Current.Canvas.CommitText();
         using var image = Current.Canvas.HasSelection ? Current.Document.Image.Clone(Current.Canvas.Selection, System.Drawing.Imaging.PixelFormat.Format32bppArgb) : EditorDocument.Copy(Current.Document.Image);
         Clipboard.SetImage(image); message.Text = Current.Canvas.HasSelection ? "选区已复制到剪贴板" : "图像已复制到剪贴板";
     }
@@ -403,7 +566,7 @@ public sealed class EditorForm : Form
     {
         var current = Current; if (current == null) return;
         string? text = EditorDialogs.Text(this, "添加标题", "标题将添加到图像下方：");
-        if (!string.IsNullOrWhiteSpace(text)) current.Document.AddCaption(text, BrandTheme.Ink, Color.White, 24);
+        if (!string.IsNullOrWhiteSpace(text)) current.Document.AddCaption(text, Color.FromArgb(21, 31, 48), Color.White, 24);
     }
 
     private void Border()
@@ -465,6 +628,7 @@ public sealed class EditorForm : Form
 
     private bool ConfirmSave(ImageTab tab)
     {
+        tab.Canvas.CommitText();
         if (!tab.Document.IsDirty) return true;
         var result = MessageBox.Show(this, $"“{tab.Page.Text.TrimEnd(' ', '*')}”尚未保存。是否保存更改？", "保存图像", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
         return result == DialogResult.No || result == DialogResult.Yes && SaveTab(tab, false);
@@ -490,7 +654,7 @@ public sealed class EditorForm : Form
     }
 
     private void ShowHelp() => MessageBox.Show(this,
-        "Ctrl+O　打开图像\nCtrl+S　保存\nCtrl+Shift+S　另存为\nCtrl+C / X / V　复制 / 剪切选区 / 粘贴为新图像\nCtrl+Z / Y　撤销 / 重做\nCtrl+D　绘图与标注\nCtrl+R　裁剪到选区\nCtrl+M　调整大小\nCtrl+0　实际大小\nCtrl+9　适合窗口\nCtrl+Tab　切换图像\nCtrl+W　关闭图像\n\n拖动图像四边或四角裁切，松开应用；Esc / 右键取消。\nCtrl + 滚轮缩放；中键拖动平移。\nGIF 和 TIFF 以首帧 / 首页静态图像编辑。PDF 仅支持导出。",
+        "Ctrl+O　打开图像\nCtrl+S　保存\nCtrl+Shift+S　另存为\nCtrl+C / X / V　复制 / 剪切选区 / 粘贴为新图像\nCtrl+Z / Y　撤销 / 重做\nCtrl+D　箭头标注\nCtrl+Shift+D　独立标注窗口\nCtrl+R　裁剪到选区\nCtrl+M　调整大小\nCtrl+0　实际大小\nCtrl+8 / 9　适合宽度 / 适合窗口\nCtrl+Tab　切换图像\nCtrl+W　关闭图像\n\nEsc 返回选择，拖动标注移动，Delete 删除，双击改文字。按住 Alt 强制框选。\n裁剪、马赛克、调色等像素处理会合并标注，可撤销。导出图片不含可编辑对象。\n拖动图像四边或四角裁切，松开应用，Esc / 右键取消。\nCtrl + 滚轮缩放，中键拖动平移。\nGIF 和 TIFF 以首帧 / 首页静态图像编辑。PDF 仅支持导出。",
         "编辑器快捷键", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
     private void Run(Action action) { try { action(); } catch (Exception ex) { ShowError(ex); } }
@@ -501,7 +665,7 @@ public sealed class EditorForm : Form
         if (keyData == Keys.Escape)
         {
             if (Current?.Canvas.IsCropping == true) Current.Canvas.CancelCrop();
-            else Current?.Canvas.ClearSelection();
+            else BeginAnnotation(AnnotationTool.Select);
             return true;
         }
         return base.ProcessCmdKey(ref msg, keyData);

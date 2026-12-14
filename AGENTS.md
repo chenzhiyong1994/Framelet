@@ -1,4 +1,4 @@
-# 帧简 Framelet
+# 一框 Framelet
 
 Windows Forms 主项目在 [src/Framelet/Framelet.csproj](src/Framelet/Framelet.csproj)，SDK 以 [global.json](global.json) 为准。功能边界见[功能说明](docs/features.md)，构建、调试和预览入口见[开发文档](docs/development.md)。
 
