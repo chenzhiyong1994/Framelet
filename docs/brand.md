@@ -30,9 +30,11 @@
 
 ## README 与项目主页
 
-中文入口为 `README.md` 和 `docs/index.html`，英文入口为 `README.en.md` 和 `docs/en.html`。两种语言使用静态互链，同步版本、下载地址、界面语言和验证边界。官网共享 `site.css` 与 `site.js`。当前下载按钮指向最新正式版，本地预览能力需明确版本。
+中文入口为 `README.md` 和 `docs/index.html`，英文入口为 `README.en.md` 和 `docs/en.html`。两种语言使用静态互链，同步版本、下载地址、界面语言和验证边界。官网共享 `site.css` 与 `site.js`。下载按钮指向最新正式版。
 
-封面 `docs/images/framelet-preview-cover.svg` 与网页示意图 `lake-note.svg` 使用原创矢量图形。PNG 供预览卡片使用。交互示意、历史截图和正式下载分区展示。页面更新后检查双语切换、窄屏、键盘导航、禁用脚本和下载链接。同步应用图标时将 `Framelet.svg` 复制至 `docs/images/framelet.svg`。
+封面使用项目自有湖景 `lake-note.svg`、应用图标和默认工具栏的二倍图 `framelet-toolbar@2x.png`。在 Windows 浏览器打开 [封面源文件](https://github.com/chenzhiyong1994/Framelet/blob/main/scripts/cover.html)，中文使用默认入口，英文追加 `?lang=en`。以 100% 缩放、设备像素比 1 将 `main` 元素分别截为 1280 × 640 的 `docs/images/framelet-cover-zh.png` 和 `framelet-cover-en.png`。README 和官网的分享卡片按语言使用同一套 PNG。原有的 `framelet-cover.webp` 地址保留为中文封面。
+
+官网首屏的取景范围为可切换的示意图。「实际界面」使用一框渲染的原生窗口和公开示例内容。页面更新后检查双语切换、窄屏、键盘导航、禁用脚本和下载链接。同步应用图标时将 `Framelet.svg` 复制至 `docs/images/framelet.svg`。
 
 ## 应用资产与重建
 

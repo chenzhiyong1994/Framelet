@@ -1,4 +1,4 @@
-# 一框 Framelet 0.9.0-preview.1 功能说明
+# 一框 Framelet 0.9.0 功能说明
 
 [返回首页](../README.md) · [使用指南](usage.md) · [验证记录](validation.md) · [第三方组件](../THIRD-PARTY-NOTICES.md)
 

@@ -1,42 +1,48 @@
 <p align="center"><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
 
-![一框 Framelet · 多屏框选与滚动长图示意](docs/images/framelet-preview-cover.svg)
-
-<h1 align="center">一框 Framelet</h1>
-<p align="center">从一行，到一整页。<br>一个轻巧的 Windows 截图、标注与录屏工具。</p>
+![一框 Framelet · 从一行，到一整页。](docs/images/framelet-cover-zh.png)
 
 <p align="center">
-  <a href="https://github.com/chenzhiyong1994/Framelet/releases/latest"><img src="https://img.shields.io/github/v/release/chenzhiyong1994/Framelet?style=flat-square&amp;color=2859E8&amp;label=release" alt="最新版本"></a>
-  <img src="https://img.shields.io/badge/Windows-x64-111827?style=flat-square" alt="Windows x64">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-111827?style=flat-square" alt="MIT License"></a>
-</p>
-
-<p align="center">
-  <a href="https://github.com/chenzhiyong1994/Framelet/releases/latest"><strong>下载 Windows 正式版 ↗</strong></a>
-  &nbsp; · &nbsp; <a href="https://chenzhiyong1994.github.io/Framelet/">浏览项目主页</a>
+  <a href="https://github.com/chenzhiyong1994/Framelet/releases/latest"><strong>下载 Windows x64 便携版 ↗</strong></a>
+  &nbsp; · &nbsp; <a href="https://chenzhiyong1994.github.io/Framelet/">产品主页</a>
   &nbsp; · &nbsp; <a href="docs/usage.md">使用指南</a>
 </p>
 
-## 一框 Framelet · v0.9.0-preview.1
+**一框 Framelet v0.9.0** 是开源的 Windows 截图、标注与录屏工具。你可以跨两块屏幕拖出一个选区，也可以只截网页中间的正文，把目录和评论留在框外。
 
-这是**本地预览版**的使用说明。上方下载入口仍指向 [v0.6.1 正式版](https://github.com/chenzhiyong1994/Framelet/releases/latest)，界面显示原名「帧简」。体验新版请解压预览便携包，打开 `Framelet.exe`，或从下方源码构建。应用界面为中文。
+下载 Windows x64 ZIP，解压后打开 `Framelet.exe`。应用使用中文界面，无须另装 .NET。从「帧简」升级时，请先退出旧版。新版会沿用原有设置。
 
-## 先选准，再截图
+## 把常用的操作留在手边
 
-1. 按 `Ctrl+PrtSc`。将鼠标移到目标上，查看屏幕编号、缩放和窗口提示。按 `Tab` 或 `Shift+Tab` 在可识别的原生窗口和子控件间切换，也可以直接跨屏拖框。
-2. 松手后可移动选区、拖动八个控制点。按 `Ctrl+C` 复制、`Ctrl+S` 保存、`E` 标注、`P` 贴图或 `O` 本地识字。`Enter` 使用当前输出设置，新用户默认复制。
-3. 需要截整篇文章时，框住正文栏，按 `L`，**在正文里点一下**，再按 `Enter`。蓝点表示滚动位置，绿框标出画面中检测到的移动范围。请避开目录、评论和浮动按钮。
+![默认悬浮工具栏，依次显示矩形、窗口、屏幕、长截图、录屏和更多菜单](docs/images/framelet-preview-toolbar.png)
 
-### 滚动途中怎么办
+拖动图标调整顺序，拖到「⋯」收进更多。点 **「⋯ → 自定义工具栏」**，从八种截图方式和录屏中选出常用项。布局会保存，收起图标后快捷键仍然可用。
+
+拖动最左侧的一框标志可以移动整条工具栏。换到扩展屏时，把鼠标移到那块屏幕上，按 `Ctrl+Shift+F12` 召回工具栏。
+
+## 截下一个窗口，或跨屏框选
+
+按 `Ctrl+PrtSc`，拖出选区。松手后可以移动选区，拖动边角调整大小。若要截窗口里的某个控件，把鼠标移到目标上，按 `Tab` 或 `Shift+Tab` 切换可识别的层级，看准高亮边框再单击。网页里的多栏可能共用一个窗口，这时直接拖框即可。
+
+| 想做什么 | 默认操作 |
+| --- | --- |
+| 只截一块屏幕 | 按 `PrtSc`，核对屏幕编号和缩放比例后单击 |
+| 优先选完整窗口或内部控件 | `Alt+PrtSc` 选窗口，`Shift+PrtSc` 选控件 |
+| 确认矩形选区 | `Ctrl+C` 复制，`Ctrl+S` 保存，`Enter` 按当前设置输出（首次默认复制） |
+| 标注、贴图或提取文字 | 在选区上按 `E` 标注、`P` 贴图、`O` 本地识字 |
+
+## 把文章拼成一张长图
+
+先滚到文章开头，按 `Ctrl+Alt+PrtSc`，选择「框选滚动区域」。**框住要保留的范围，再点一下要滚动的正文**，按 `Enter` 开始。已有矩形选区时，按 `L` 就能转为长截图。
+
+看控制窗里的缩略图。蓝点标记滚动位置，绿框标出实际移动范围。识别到固定顶栏或底栏时，一框只保留一份。
 
 | 场景 | 操作 |
 | --- | --- |
-| 换了显示器，工具栏找不到 | 鼠标移到目标屏，按 `Ctrl+Shift+F12` 召回 |
-| 想从一开始就手动滚 | `Ctrl+Alt+PrtSc` 进入长截图，选择手动模式 |
-| 页面加载慢、焦点改变、无法确认到底 | `F8` 暂停或继续，`F9` 完成已采集部分，`Esc` 取消 |
-| 发现滚错栏或接缝不对 | 暂停后可撤回上一段，滚回预览末段，按 `F6` 采一段。用 `F7` 切换手动与自动 |
-
-网页的多个滚动区可能共用一个窗口。请只框要保留的内容，首步检查会比较移动范围与滚动点。目标被遮挡或匹配不可靠时会暂停。隐藏滚动条的页面可能需要按 `F9` 明确结束。[完整使用指南](docs/usage.md)
+| 想自己控制滚动 | 开始前勾选「由我滚动」，或在采集时按 `F7` 切换手动与自动 |
+| 页面还在加载 | 按 `F8` 暂停或继续。无法可靠拼接时，一框会暂停并保留已采集部分 |
+| 滚错栏或接缝不对 | 暂停后可撤回上一段。手动滚回与预览末段重叠的位置，按 `F6` 试接一段 |
+| 已到页尾 | 按 `F9` 输出已采集部分。`Esc` 会取消并放弃本次结果 |
 
 ## 截完后继续处理
 
@@ -44,9 +50,9 @@
 - **录屏**　`Ctrl+Shift+F9` 打开录像机，`Ctrl+F10` 暂停或继续，`Ctrl+F11` 结束。无声 MP4 使用 Windows 媒体组件。可选 FFmpeg 用于录音、视频裁剪及无损 WebP 导出。
 - **偏好与隐私**　可逐项修改快捷键，选择浅色、深色或跟随系统。截图记录默认关闭，开启后仅在本次运行的内存中保留最多 8 张，共 96 MiB。识字依赖本机 Windows OCR 和语言包。
 
-## 轻巧，也有明确边界
+## 使用边界
 
-跨屏几何已覆盖负坐标、错位排列与混合缩放模拟，真实混合 DPI 双屏仍需验证。浏览器样例的固定栏、独立滚动列和文档正文有回归检查，动态重排、无限加载和受保护内容可能无法连续采集。录屏验证使用合成画面与声音，尚未验证真实麦克风。
+截图只记录屏幕上的可见内容，请先移开遮挡窗口。浏览器回归检查覆盖固定栏、独立滚动列和文档正文。动态重排、无限加载或受保护的内容可能中断采集。跨屏测试使用负坐标、错位排列和混合缩放模拟，录屏测试使用合成画面与声音。真实混合 DPI 双屏和麦克风仍需实测。
 
 [完整功能说明](docs/features.md) · [验证记录](docs/validation.md)
 

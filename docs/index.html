@@ -11,17 +11,18 @@
   <meta property="og:title" content="一框 Framelet — 从一行，到一整页。">
   <meta property="og:description" content="开源的 Windows 截图、标注与录屏工具。下载便携版，了解多屏选区、滚动长截图和录屏功能。">
   <meta property="og:url" content="https://chenzhiyong1994.github.io/Framelet/">
-  <meta property="og:image" content="https://chenzhiyong1994.github.io/Framelet/images/framelet-preview-cover.png">
-  <meta property="og:image:width" content="1440">
-  <meta property="og:image:height" content="600">
+  <meta property="og:image" content="https://chenzhiyong1994.github.io/Framelet/images/framelet-cover-zh.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
   <meta property="og:image:alt" content="一框品牌封面，一张湖景图上的取景框">
+  <meta name="twitter:image" content="https://chenzhiyong1994.github.io/Framelet/images/framelet-cover-zh.png">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="canonical" href="https://chenzhiyong1994.github.io/Framelet/">
   <link rel="alternate" hreflang="zh-CN" href="https://chenzhiyong1994.github.io/Framelet/">
   <link rel="alternate" hreflang="en" href="https://chenzhiyong1994.github.io/Framelet/en.html">
   <link rel="alternate" hreflang="x-default" href="https://chenzhiyong1994.github.io/Framelet/">
   <link rel="icon" type="image/svg+xml" href="images/framelet.svg">
-  <link rel="stylesheet" href="site.css">
+  <link rel="stylesheet" href="site.css?v=0.9.0">
   <script src="site.js" defer></script>
   <title>一框 Framelet — 从一行，到一整页。</title>
 </head>
@@ -33,7 +34,8 @@
       <span>一框 Framelet</span>
     </a>
     <nav class="site-nav" aria-label="主导航">
-      <a class="nav-section" href="#features">新版预览</a>
+      <a class="nav-section" href="#features">截图方式</a>
+      <a class="nav-section" href="#screenshots">应用界面</a>
       <a class="nav-section" href="#start">下载</a>
       <a class="source-link" href="https://github.com/chenzhiyong1994/Framelet">GitHub <svg viewBox="0 0 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" d="M4 16 16 4M5 4h11v11"/></svg></a>
       <a class="language-switch" href="en.html" lang="en" hreflang="en">English</a>
@@ -44,12 +46,12 @@
       <div class="hero-copy">
         <p class="kicker"><span aria-hidden="true"></span>Windows 截图、标注与录屏</p>
         <h1 id="hero-title">从一行，<br><em>到一整页。</em></h1>
-        <p class="lead">框选聊天里的一句话，把长文章拼成一张图，或录一段操作演示。用一框，把想说的留在画面里。</p>
+        <p class="lead">跨屏框选，截下整篇长文，或录一段操作演示。把常用的截图方式放进一条可以随手调整的工具栏。</p>
         <div class="hero-actions">
           <a class="button primary" href="https://github.com/chenzhiyong1994/Framelet/releases/latest"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M2 2h9v9H2zm11 0h9v9h-9zM2 13h9v9H2zm11 0h9v9h-9z"/></svg>下载 Windows 版</a>
-          <a class="text-link" href="#features">看新版预览<span aria-hidden="true">↓</span></a>
+          <a class="text-link" href="#screenshots">看实际界面<span aria-hidden="true">↓</span></a>
         </div>
-        <p class="release-meta"><a href="https://github.com/chenzhiyong1994/Framelet/releases/tag/v0.6.1">v0.6.1</a> · Windows x64 · 免安装 · MIT 开源</p>
+        <p class="release-meta"><a href="https://github.com/chenzhiyong1994/Framelet/releases/tag/v0.9.0">v0.9.0</a> · Windows x64 · 免安装 · MIT 开源</p>
       </div>
       <figure class="demo" id="demo">
         <div class="stage" aria-hidden="true">
@@ -67,9 +69,10 @@
           <div class="selection"><i></i><i></i><i></i><i></i>
             <svg viewBox="0 0 48 48" class="pointer"><path d="M5 4 13 44 22 29 34 44 42 37 29 23 45 18Z" fill="#111827" stroke="white" stroke-width="3" stroke-linejoin="round"/></svg>
           </div>
+          <img class="hero-bar" src="images/framelet-toolbar@2x.png" width="604" height="80" alt="">
         </div>
         <figcaption>
-          <span>交互示意</span>
+          <span>试试框选范围</span>
           <fieldset>
             <legend class="sr-only">切换示意图的截图范围</legend>
             <label><input type="radio" name="scene" value="line"><span>一行</span></label>
@@ -81,43 +84,72 @@
     </section>
     <section class="feature-section" id="features" aria-labelledby="features-title">
       <div class="wrap section">
-        <p class="kicker"><span aria-hidden="true"></span>v0.9.0-preview.1 · 本地预览，尚未发布</p>
-        <h2 id="features-title">多个窗口，只截你选的那一块。</h2>
+        <p class="kicker"><span aria-hidden="true"></span>多屏选区与滚动截图</p>
+        <h2 id="features-title">屏幕再多，<span>选区也看得清。</span></h2>
         <div class="feature-grid">
           <figure class="screen-demo">
             <div class="monitors" aria-hidden="true">
               <div class="monitor left"><b>01</b><div class="sheet"><div></div></div></div>
               <div class="monitor right"><b>02</b><div class="panes"><div></div><div><i></i></div></div></div>
             </div>
-            <figcaption>双屏示意 · 蓝框是截图范围，绿点是滚动位置。</figcaption>
+            <figcaption>双屏示意 · 蓝框是截图范围，绿点是你指定的滚动位置。</figcaption>
           </figure>
           <div class="features">
-            <article><h3>选对屏，也选对窗口。</h3><kbd>Tab</kbd><p>悬停查看高亮边框和窗口名。遇到多层控件，用 Tab 切换可识别的层级。松开鼠标后，还能拖动选区的边和角。</p></article>
-            <article><h3>框住正文，点一下滚动位置。</h3><kbd>L</kbd><p>页面里有多个列表？在选区内单击你想滚动的那一栏。查看已拼接的缩略图，必要时切换为手动滚动。</p></article>
-            <article><h3>复制、保存，或贴在桌面。</h3><kbd>Ctrl+C</kbd><p>框选后直接复制，或把参考图贴在桌面，边看边改。需要说明细节时，在编辑器里加上箭头、文字或马赛克。</p></article>
+            <article><h3>跨屏拖框，或单独选一个窗口</h3><kbd>Tab</kbd><p>按 Ctrl+PrtSc 拖出选区。悬停时核对屏幕编号和高亮边框，按 Tab 切换可识别的窗口与控件层级。松手后还能调整边角。</p></article>
+            <article><h3>点一下正文，指定滚动位置</h3><kbd>L</kbd><p>框住文章，按 L，点正文再按 Enter。蓝点标出滚动位置，绿框显示检测到的移动范围。预览不对时，按 F8 暂停，或用 F7 接手滚动。</p></article>
+            <article><h3>复制、标注，或贴在桌面上</h3><kbd>Ctrl+C</kbd><p>按 Ctrl+C 直接复制，按 E 在原图上加箭头、文字和编号，或按 P 把参考图贴在桌面。长图还能分段保存或导出分页 PDF。</p></article>
           </div>
         </div>
       </div>
     </section>
+    <section class="showcase" id="screenshots" aria-labelledby="shots-title">
+      <div class="wrap section">
+        <p class="kicker"><span aria-hidden="true"></span>一框 v0.9.0 · 实际界面</p>
+        <h2 id="shots-title">同一篇手记，<span>从截图到标注。</span></h2>
+        <fieldset>
+          <legend class="sr-only">选择应用界面</legend>
+          <label><input type="radio" name="view" value="annotate" checked><span>画布标注</span></label>
+          <label><input type="radio" name="view" value="long-image"><span>长图导航</span></label>
+          <label><input type="radio" name="view" value="scroll"><span>滚动采集</span></label>
+          <label><input type="radio" name="view" value="toolbar-customize"><span>工具栏</span></label>
+        </fieldset>
+        <figure class="shot annotate">
+          <a class="screenshot-link" href="images/framelet-annotate.png" data-screenshot="画布标注">
+            <img src="images/framelet-annotate.png" width="1220" height="912" loading="lazy" alt="浅色编辑器中的山湖插图，带两处标注">
+          </a>
+          <figcaption>用箭头、序号和文字标出雪峰与白帆。</figcaption>
+        </figure>
+        <figure class="shot long-image">
+          <a class="screenshot-link" href="images/framelet-long-image.png" data-screenshot="长图导航">
+            <img src="images/framelet-long-image.png" width="1220" height="912" loading="lazy" alt="深色编辑器中的湖畔文章与长图缩略导航">
+          </a>
+          <figcaption>拖动右侧缩略图，快速定位长文里的某一段。</figcaption>
+        </figure>
+        <figure class="shot scroll">
+          <a class="screenshot-link" href="images/framelet-scroll.png" data-screenshot="滚动采集">
+            <img src="images/framelet-scroll.png" width="401" height="317" loading="lazy" alt="滚动采集控制窗显示拼接尺寸和滚动范围">
+          </a>
+          <figcaption>七屏拼成一张图。可以撤回上一段，也可以随时切换为手动。</figcaption>
+        </figure>
+        <figure class="shot toolbar-customize">
+          <a class="screenshot-link" href="images/framelet-toolbar-customize.png" data-screenshot="工具栏">
+            <img src="images/framelet-toolbar-customize.png" width="548" height="413" loading="lazy" alt="自定义工具栏窗口，预览区下方可勾选九种操作">
+          </a>
+          <figcaption>点「⋯ → 自定义工具栏」勾选常用项。直接拖动图标排序，拖到「⋯」收起。</figcaption>
+        </figure>
+      </div>
+    </section>
     <section class="start-section" id="start" aria-labelledby="start-title">
       <div class="wrap section">
-        <div class="start-top"><div><p class="kicker">当前正式版 · v0.6.1</p>
-          <h2 id="start-title">解压，打开，截第一张图。</h2></div>
+        <div class="start-top"><div><p class="kicker">当前正式版 · v0.9.0</p>
+          <h2 id="start-title">解压，打开，<span>截第一张图。</span></h2></div>
           <a class="button light" href="https://github.com/chenzhiyong1994/Framelet/releases/latest">下载正式版 <svg viewBox="0 0 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" d="M4 16 16 4M5 4h11v11"/></svg></a>
         </div>
         <ol class="steps">
-          <li><span>01</span><h3>下载便携包</h3><p>选择 GitHub Releases 里的 Windows x64 ZIP。正式版仍使用旧名「帧简」。</p></li>
+          <li><span>01</span><h3>下载便携包</h3><p>在 GitHub 发布页下载 <code>Framelet-v0.9.0-win-x64.zip</code>。升级前请从托盘退出旧版。</p></li>
           <li><span>02</span><h3>解压后运行</h3><p>打开 <code>Framelet.exe</code>。已包含运行时，无需另装 .NET。应用界面为中文。</p></li>
           <li><span>03</span><h3>框选区域</h3><p>按 <span class="shortcut"><kbd>Ctrl</kbd> + <kbd>PrtSc</kbd></span> 拖动框选。要截长图，按 <span class="shortcut"><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>PrtSc</kbd></span>。</p></li>
         </ol>
-        <details class="actual-ui" id="screenshots">
-          <summary>查看旧版界面截图<span aria-hidden="true">+</span></summary>
-          <div class="screenshot-gallery">
-            <figure><a class="screenshot-link" href="images/framelet-editor.jpg" data-screenshot="图像编辑器"><img src="images/framelet-editor.jpg" width="1266" height="813" loading="lazy" alt="旧版帧简 · 图像编辑器"></a><figcaption>图像编辑器</figcaption></figure>
-            <figure><a class="screenshot-link" href="images/framelet-recorder.png" data-screenshot="录屏设置"><img src="images/framelet-recorder.png" width="394" height="385" loading="lazy" alt="旧版帧简 · 录屏设置"></a><figcaption>录屏设置</figcaption></figure>
-            <figure><a class="screenshot-link" href="images/framelet-panel.jpg" data-screenshot="浮动工具栏"><img src="images/framelet-panel.jpg" width="413" height="73" loading="lazy" alt="旧版帧简 · 浮动工具栏"></a><figcaption>浮动工具栏</figcaption></figure>
-          </div>
-        </details>
       </div>
     </section>
     <section class="wrap section faq-section" id="faq" aria-labelledby="faq-title">
@@ -125,12 +157,13 @@
         <a class="text-link" href="https://github.com/chenzhiyong1994/Framelet/blob/main/docs/usage.md">阅读使用说明 <svg viewBox="0 0 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" d="M4 16 16 4M5 4h11v11"/></svg></a>
       </div>
       <div class="faq-list">
-        <details open><summary>下载的是哪个版本？<span aria-hidden="true">+</span></summary><p>下载按钮打开 GitHub 上的最新正式版，目前为 v0.6.1，应用内仍显示旧名「帧简」。新版「一框」v0.9.0-preview.1 是本地预览，尚未发布。两个版本均使用中文界面。</p></details>
-        <details><summary>长截图停住了怎么办？<span aria-hidden="true">+</span></summary><p>先检查选区有没有包含侧栏、浮窗或视频。正式版建议让选区中心落在正文。F8 暂停或继续，F9 完成已有部分，Esc 取消。内容变化太快或重复纹理过多时，程序可能无法可靠拼接。</p></details>
+        <details open><summary>从帧简升级，原来的设置还在吗？<span aria-hidden="true">+</span></summary><p>会保留。一框沿用 Framelet 的配置目录。退出旧版，解压到新文件夹，打开 Framelet.exe 即可。应用界面为中文。</p></details>
+        <details><summary>工具栏太长，或跑到另一块屏幕了？<span aria-hidden="true">+</span></summary><p>拖动图标调整顺序，拖到「⋯」收起。点击「⋯」里的「自定义工具栏」可以恢复。要把整条工具栏叫到当前屏幕，把指针移过去，按 Ctrl+Shift+F12。</p></details>
+        <details><summary>长截图停住了怎么办？<span aria-hidden="true">+</span></summary><p>先看预览，确认选区没有包含目录、悬浮按钮或视频。页面加载好后按 F8 继续，或用 F7 手动接管。按 F9 保留已采集的部分。动态重排或内容高度重复时，程序可能无法可靠拼接。</p></details>
         <details><summary>能截取被其他窗口挡住的内容吗？<span aria-hidden="true">+</span></summary><p>截图取自屏幕上的可见像素。请先移开遮挡的窗口。不同缩放比例的扩展屏、跨屏滚动和第三方软件兼容性仍需在真实设备上进一步验证。</p></details>
-        <details><summary>录屏需要安装 FFmpeg 吗？<span aria-hidden="true">+</span></summary><p>默认无声录屏使用 Windows 媒体组件，直接保存 H.264 MP4。录音、视频裁剪和 WMV 转换需要另行配置 FFmpeg。</p></details>
+        <details><summary>录屏需要安装 FFmpeg 吗？<span aria-hidden="true">+</span></summary><p>按 Ctrl+Shift+F9 打开录像机。默认无声录屏使用 Windows 媒体组件，直接保存 H.264 MP4。录音、视频裁剪和 WMV 转换需要另行配置 FFmpeg。</p></details>
         <details><summary>可以直接放弃录像吗？<span aria-hidden="true">+</span></summary><p>可以。录制中或暂停时都能放弃录像。结束录制时可选择保存、放弃或返回。取消保存位置选择后，录像仍然保留。</p></details>
-        <details><summary>支持哪些图像格式？<span aria-hidden="true">+</span></summary><p>可读写 PNG、JPEG、BMP、GIF、TIFF，并可导出单页 PDF。GIF 只处理首帧，TIFF 只处理首页。</p></details>
+        <details><summary>支持哪些图像格式？<span aria-hidden="true">+</span></summary><p>可读写 PNG、JPEG、BMP、GIF、TIFF，并可导出单页或分页 PDF。GIF 只处理首帧，TIFF 只处理首页。</p></details>
         <details><summary>如何反馈问题？<span aria-hidden="true">+</span></summary><p>在 <a href="https://github.com/chenzhiyong1994/Framelet/issues">GitHub Issues</a> 说明应用版本、Windows 缩放比例、屏幕排列和复现步骤。可先查看<a href="https://github.com/chenzhiyong1994/Framelet/blob/main/docs/validation.md">验证记录</a>。</p></details>
       </div>
     </section>
@@ -140,8 +173,8 @@
     <div class="footer-links"><a href="https://github.com/chenzhiyong1994/Framelet">源代码</a><a href="https://github.com/chenzhiyong1994/Framelet/issues">反馈问题</a><a href="https://github.com/chenzhiyong1994/Framelet/blob/main/LICENSE">MIT License</a><a href="en.html" lang="en" hreflang="en">English</a></div>
   </footer>
   <dialog id="image-dialog" aria-labelledby="dialog-title">
-    <div class="dialog-heading"><h2 id="dialog-title">旧版界面</h2><button type="button" class="dialog-close" autofocus>关闭 ×</button></div>
-    <img id="dialog-image" src="images/framelet-editor.jpg" loading="lazy" alt="旧版图像编辑器">
+    <div class="dialog-heading"><h2 id="dialog-title">应用界面</h2><button type="button" class="dialog-close" autofocus>关闭 ×</button></div>
+    <img id="dialog-image" src="images/framelet-annotate.png" loading="lazy" alt="">
     <p>按 Esc 关闭</p>
   </dialog>
 </body>

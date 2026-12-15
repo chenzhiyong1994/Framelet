@@ -2,7 +2,7 @@
 
 [返回首页](../README.md) · [功能与边界](features.md) · [配置与诊断](development.md#配置与诊断) · [验证记录](validation.md)
 
-本文适用于本地预览版 **0.9.0-preview.1**。[GitHub 最新正式版](https://github.com/chenzhiyong1994/Framelet/releases/latest) 目前是帧简 0.6.1，使用旧版工具栏和截图流程。使用旧版请参阅 [0.6.1 使用指南](https://github.com/chenzhiyong1994/Framelet/blob/v0.6.1/docs/usage.md)。
+本文适用于 **一框 Framelet v0.9.0**。[下载 Windows x64 便携包](https://github.com/chenzhiyong1994/Framelet/releases/latest)。从帧简升级时，请先在托盘菜单退出旧版，再解压到新文件夹并启动。已有配置会保留。旧版操作见 [0.6.1 使用指南](https://github.com/chenzhiyong1994/Framelet/blob/v0.6.1/docs/usage.md)。
 
 ## 直接运行
 

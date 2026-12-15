@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>一框 Framelet · Cover</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI","Microsoft YaHei UI",sans-serif; }
+  main { width:1280px; height:640px; position:relative; overflow:hidden; color:white;
+    background:radial-gradient(ellipse at 92% 113%, #38c5ba, transparent 40%),
+      radial-gradient(ellipse at 87% 5%, #356bff, transparent 56%), linear-gradient(117deg,#101b37,#102966 65%,#1a4797); }
+  main::before { content:""; position:absolute; inset:0; background:radial-gradient(#fff4 1.2px,transparent 1.6px) 0 0 / 24px 24px;
+    mask-image:linear-gradient(to right,transparent 25%,black 70%); }
+  header, footer { position:absolute; left:74px; display:flex; align-items:center; }
+  header { top:83px; font-size:39px; line-height:1; letter-spacing:-1.6px; font-weight:700; gap:15px; }
+  header img { width:68px; }
+  header b { font-size:36px; letter-spacing:-1px; }
+  h1 { position:absolute; margin:0; top:204px; left:72px; font-size:94px; line-height:1.21; letter-spacing:-1px; }
+  em { font-style:normal; color:#8bffdd; }
+  :lang(en) h1 { font-size:79px; top:217px; line-height:1.14; letter-spacing:-4.2px; }
+  footer { bottom:90px; gap:18px; color:#e4eeff; font-size:25px; font-weight:500; }
+  footer svg { width:27px; height:27px; fill:currentColor; }
+  .sheet { position:absolute; top:129px; right:85px; width:525px; padding:43px 28px 50px; background:#f8fbff;
+    border-radius:21px; box-shadow:0 26px 70px #071b534f; }
+  .sheet::before { content:"LAKE NOTES"; letter-spacing:3px; font-size:13px; font-weight:700; color:#2859e8; }
+  .sheet::after { content:"07 / 12"; position:absolute; right:28px; top:45px; color:#536585; font:600 14px Consolas; }
+  .capture { margin:21px 0 29px; position:relative; outline:4px solid #2859e8; }
+  .capture img { width:100%; display:block; }
+  i { position:absolute; width:16px; height:16px; background:white; border:3px solid #2859e8; transform:translate(-50%,-50%); }
+  i:nth-of-type(even) { left:100%; }
+  i:nth-of-type(n+3) { top:100%; }
+  .mouse { position:absolute; bottom:-57px; right:-51px; width:94px; filter:drop-shadow(0 6px 9px #101f5d45); }
+  .text { width:64%; height:14px; background:#172d58; border-radius:6px; }
+  .lines { margin-top:22px; height:112px; background:repeating-linear-gradient(#c4d2e9 0 8px,transparent 8px 24px); }
+  .toolbar { position:absolute; right:159px; top:81px; width:476px; border-radius:9px; box-shadow:0 12px 30px #0a215f47; }
+  :lang(zh) .english,:lang(en) .chinese { display:none; }
+</style>
+<main>
+  <header><img src="../docs/images/framelet.svg" alt=""><b class="chinese">一框</b>Framelet</header>
+  <h1 class="chinese">从一行，<br><em>到一整页。</em></h1>
+  <h1 class="english">From a line<br><em>to a full page.</em></h1>
+  <footer>
+    <svg viewBox="0 0 24 24"><path d="M1 1h10v10H1zm12 0h10v10H13zM1 13h10v10H1zm12 0h10v10H13z"/></svg>
+    <span class="chinese">Windows 截图 · 标注 · 录屏</span>
+    <span class="english">Capture · Annotate · Record</span>
+  </footer>
+  <section class="sheet">
+    <div class="capture">
+      <i></i><i></i><i></i><i></i>
+      <img src="../docs/images/lake-note.svg" alt="">
+      <svg class="mouse" viewBox="0 0 56 60"><path d="M5 4 13 51 23 34 37 53 46 46 32 28 51 21Z" fill="#101b37" stroke="white" stroke-width="3.5" stroke-linejoin="round"/></svg>
+    </div>
+    <div class="text"></div><div class="lines"></div>
+  </section>
+  <img class="toolbar" src="../docs/images/framelet-toolbar@2x.png" alt="">
+</main>
+<script>
+  if (new URLSearchParams(location.search).get("lang") === "en") document.documentElement.lang = "en";
+</script>
+</html>
