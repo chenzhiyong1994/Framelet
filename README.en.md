@@ -8,7 +8,7 @@
   &nbsp; · &nbsp; <a href="docs/usage.md">User guide (中文)</a>
 </p>
 
-**Framelet v0.9.0** is an open-source Windows app for screenshots, annotations, and screen recordings. Drag a selection across two displays, or capture just the article in the middle of a page and leave the sidebar and comments out.
+**Framelet v0.9.1** is an open-source Windows app for screenshots, annotations, and screen recordings. Drag a selection across two displays, or capture just the article in the middle of a page and leave the sidebar and comments out.
 
 Download the portable Windows x64 ZIP, extract it, and open `Framelet.exe`. **The app interface is in Chinese.** The package includes the .NET runtime. If you're upgrading, quit the previous version first. Framelet keeps your settings.
 

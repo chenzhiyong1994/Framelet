@@ -70,6 +70,12 @@ public sealed class EditorForm : Form
         toolbar = new ToolStrip { Name = "EditorToolbar", Dock = DockStyle.Fill, AutoSize = true, GripStyle = ToolStripGripStyle.Hidden,
             CanOverflow = true, ImageScalingSize = new Size(24, 24), Margin = Padding.Empty, Padding = new Padding(4, 3, 4, 3),
             BackColor = BrandTheme.Surface, ForeColor = BrandTheme.Ink, Renderer = BrandTheme.CreateToolStripRenderer() };
+        // Items that start in overflow retain the default 23x23 bounds until
+        // their parent is laid out. Measure them on resize and font changes too.
+        toolbar.LayoutCompleted += (_, _) =>
+        {
+            if (toolbar.OverflowButton.Available) toolbar.OverflowButton.DropDown.PerformLayout();
+        };
         tabs = new TabControl { Name = "EditorTabs", Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = new Point(16, 4),
             DrawMode = TabDrawMode.OwnerDrawFixed, SizeMode = TabSizeMode.Fixed, ItemSize = new Size(160, 28) };
         tabs.DrawItem += DrawTab;

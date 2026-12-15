@@ -211,6 +211,23 @@ public static class EditorSelfTests
                 AssertRecorderStructure(recorder);
             }
         });
+        Check("narrow editor measures overflow actions before opening the menu and after a font change", () =>
+        {
+            using var image = new Bitmap(80, 60);
+            using var editor = new EditorForm(image) { Size = new Size(920, 660) };
+            var toolbar = editor.Controls.Find("EditorToolbar", true).OfType<ToolStrip>().Single();
+            using var large = new Font(toolbar.Font.FontFamily, 15f);
+            toolbar.Font = large;
+            LayoutTree(editor);
+            var actual = toolbar.Items.OfType<ToolStripButton>().Single(i => Equals(i.Tag, "100"));
+            Assert(actual.Placement == ToolStripItemPlacement.Overflow && !toolbar.OverflowButton.DropDown.Visible,
+                "actual size must be reachable in the closed overflow menu");
+            AssertTextControlsFit(editor, "920px editor with enlarged toolbar text");
+            toolbar.ResetFont();
+            editor.Width = 1280;
+            LayoutTree(editor);
+            AssertTextControlsFit(editor, "restoring the editor width");
+        });
         Check("initial editor, drawing and recorder layouts fit after native window handles are created", () =>
         {
             using var image = new Bitmap(80, 60);
