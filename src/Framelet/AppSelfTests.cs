@@ -116,11 +116,17 @@ internal static class AppSelfTests
     {
         using var panel = new CapturePanel(new AppSettings { EnableHotkeys = false, TopMost = false });
         var strips = panel.Controls.OfType<ToolStrip>().OrderBy(s => s.Left).ToArray();
-        var menu = strips[0].Items.OfType<ToolStripDropDownButton>().Single();
-        Assert(menu.Available && menu.DisplayStyle.HasFlag(ToolStripItemDisplayStyle.Text) &&
-            menu.Text == "其他截图方式" && menu.ShowDropDownArrow && menu.AccessibleName == menu.Text,
-            "capture modes need a permanent label and dropdown arrow");
-        var originalWidth = menu.Width;
+        var actions = strips[0].Items.OfType<ToolStripButton>().ToArray();
+        foreach (var entry in CapturePanel.Captures)
+        {
+            var action = actions.Single(item => Equals(item.Tag, entry.Mode));
+            Assert(action.Available && action.Enabled && action.AccessibleName == entry.Name &&
+                action.ToolTipText == entry.Name && action.Image != null && action.DisplayStyle == ToolStripItemDisplayStyle.Image,
+                $"{entry.Mode} must have a named icon and a tooltip without disabled shortcuts");
+        }
+        Assert(actions.Count(item => Equals(item.Tag, "recorder")) == 1 && strips[0].ContextMenuStrip != null,
+            "retain recording and the context menu with text labels");
+        var originalWidth = actions[0].Width;
         panel.AutoScaleMode = AutoScaleMode.None;
         foreach (int percent in new[] { 100, 200 })
         {
@@ -135,9 +141,10 @@ internal static class AppSelfTests
             }
             Assert(strips[0].Right <= strips[1].Left && strips[1].Right <= panel.Controls.OfType<Button>().Single().Left,
                 "capture modes must not overlap the utilities or collapse button");
-            Assert(menu.Width >= originalWidth * percent / 100 - 1, "capture modes scale with the floating toolbar");
+            Assert(actions.All(item => item.Width >= originalWidth * percent / 100 - 1),
+                "all capture buttons scale with the floating toolbar");
         }
-        results.Add("PASS Floating toolbar: visible capture modes label, arrow and scaled button layout");
+        results.Add("PASS Floating toolbar: direct icons for all capture modes, accessible names, tooltips and scaled layout");
     }
 
     private static void PanelDockingChecks(List<string> results)

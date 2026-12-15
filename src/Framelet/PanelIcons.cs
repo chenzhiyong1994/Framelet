@@ -17,19 +17,49 @@ internal static class PanelIcons
             case "rect":
                 g.DrawLines(p, [new(3,9),new(3,3),new(9,3)]); g.DrawLines(p,[new(15,3),new(21,3),new(21,9)]);
                 g.DrawLines(p,[new(21,15),new(21,21),new(15,21)]);g.DrawLines(p,[new(9,21),new(3,21),new(3,15)]);break;
-            case "active": case "window":
-                g.DrawRectangle(p,3,4,18,16); g.DrawLine(p,3,9,21,9); g.FillEllipse(fill,5,6,1.5F,1.5F);
-                if(kind=="window")g.DrawRectangle(p,10,12,11,9);break;
+            case "active":
+                using (var frame = BrandTheme.Rounded(new Rectangle(2, 4, 20, 16), 2))
+                    g.DrawPath(p, frame);
+                g.DrawLine(p, 3, 9, 21, 9);
+                g.FillEllipse(fill, 5, 5.7f, 1.7f, 1.7f);
+                g.FillEllipse(fill, 8, 5.7f, 1.7f, 1.7f);
+                break;
+            case "window":
+                g.DrawLines(p, [new(8, 18), new(3, 18), new(3, 4), new(19, 4), new(19, 9)]);
+                g.DrawLine(p, 3, 8, 19, 8);
+                using (var selection = new SolidBrush(BrandTheme.AccentPale))
+                    g.FillRectangle(selection, 9, 11, 13, 10);
+                using (var outline = new Pen(BrandTheme.AccentText, 2))
+                    g.DrawRectangle(outline, 9, 11, 13, 10);
+                break;
             case "full":
                 g.DrawRectangle(p,2,3,20,15);g.DrawLine(p,12,18,12,22);g.DrawLine(p,7,22,17,22);break;
             case "scroll":
-                g.DrawLines(p,[new(15,3),new(4,3),new(4,21),new(15,21)]);g.DrawLine(p,19,4,19,20);g.DrawLines(p,[new(16,17),new(19,20),new(22,17)]);break;
+                g.DrawLines(p, [new(14, 21), new(3, 21), new(3, 3), new(14, 3)]);
+                g.DrawLine(p, 7, 8, 13, 8);
+                g.DrawLine(p, 7, 12, 11, 12);
+                g.DrawLine(p, 18, 4, 18, 19);
+                g.DrawLines(p, [new(14, 15), new(18, 19), new(22, 15)]);
+                break;
             case "fixed":
-                g.DrawRectangle(p,4,4,16,16);g.DrawLine(p,8,2,8,6);g.DrawLine(p,16,18,16,22);g.DrawLine(p,2,16,6,16);g.DrawLine(p,18,8,22,8);break;
+                g.DrawRectangle(p, 3, 3, 18, 18);
+                g.DrawLine(p, 8, 3, 8, 7);
+                g.DrawLine(p, 13, 3, 13, 6);
+                g.DrawLine(p, 3, 9, 6, 9);
+                g.DrawLine(p, 3, 14, 7, 14);
+                g.DrawLines(p, [new(12, 17), new(17, 17), new(17, 12)]);
+                break;
             case "free":
-                g.DrawClosedCurve(p,[new(4,14),new(5,5),new(12,7),new(19,4),new(20,15),new(13,20),new(7,17)]);break;
+                // A loop and a loose tail distinguish freehand capture from a fixed frame.
+                g.DrawBezier(p, 7, 14, -5, 7, 15, -2, 21, 8);
+                g.DrawBezier(p, 21, 8, 25, 15, 12, 19, 9, 15);
+                g.DrawEllipse(p, 5, 13, 5, 5);
+                g.DrawBezier(p, 7, 18, 6, 23, 14, 23, 13, 20);
+                break;
             case "repeat":
-                g.DrawArc(p,4,4,16,16,25,295);g.DrawLines(p,[new(16,2),new(20,5),new(15,7)]);break;
+                g.DrawArc(p, 4, 4, 16, 16, 0, 320);
+                g.DrawLines(p, [new(13, 8), new(20, 8), new(20, 2)]);
+                break;
             case "record":
                 g.DrawRectangle(p,3,5,13,14);g.DrawPolygon(p,[new(16,10),new(22,7),new(22,17),new(16,14)]);g.FillEllipse(fill,7,9,5,5);break;
             case "editor":

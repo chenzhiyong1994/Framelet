@@ -10,7 +10,7 @@ public sealed partial class CapturePanel : Form
     private readonly System.Windows.Forms.Timer intervalTimer = new();
     private readonly ToolStrip strip;
     private readonly ToolStrip launchStrip;
-    private readonly Bitmap brandMark = BrandTheme.CreateMark(36);
+    private Bitmap brandMark = BrandTheme.CreateMark(24);
     private readonly ToolStripDropDownButton output;
     private EditorForm? editor;
     private RecorderForm? recorder;
@@ -31,11 +31,12 @@ public sealed partial class CapturePanel : Form
     private readonly System.Windows.Forms.Timer dockTimer = new() { Interval = 100 };
     private readonly ToolTip panelTip = new();
     private int Px(int value) => (int)Math.Round(value * DeviceDpi / 96d);
-    private const int CaptureWidth = 72, ModesWidth = 106, ScrollWidth = 84, RecordWidth = 70;
-    private const int ActionsWidth = CaptureWidth + ModesWidth + ScrollWidth + RecordWidth + 4;
-    private const int UtilitiesLeft = 45 + ActionsWidth + 4;
-    private const int PanelWidth = UtilitiesLeft + 108;
-    private Size ExpandedSize => new(Px(PanelWidth), Px(50));
+    private const int PanelHeight = 40, GripWidth = 36, ActionWidth = 28, MenuWidth = 32;
+    private const int UtilitiesWidth = MenuWidth * 2 + 2;
+    private static int ActionsWidth => (Captures.Length + 1) * ActionWidth + 2;
+    private static int UtilitiesLeft => GripWidth + ActionsWidth + 6;
+    private static int PanelWidth => UtilitiesLeft + UtilitiesWidth + 24;
+    private Size ExpandedSize => new(Px(PanelWidth), Px(PanelHeight));
     public static readonly (CaptureMode Mode, string Name, string Icon, string Shortcut, uint Modifiers)[] Captures =
     [
         (CaptureMode.ActiveWindow, "点选窗口截图", "active", "Alt+PrtSc", 1),
@@ -60,48 +61,28 @@ public sealed partial class CapturePanel : Form
         ShowInTaskbar = true;
         TopMost = settings.TopMost;
         StartPosition = FormStartPosition.Manual;
-        ClientSize = new Size(PanelWidth, 50);
+        ClientSize = new Size(PanelWidth, PanelHeight);
         DoubleBuffered = true;
         Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? SystemIcons.Application;
         AccessibleName = "一框截图与录屏工具栏";
-        launchStrip = CreateToolbar(new Point(45, 8), new Size(ActionsWidth, 35));
-        var capture = AddButton(launchStrip, "截图", "rect", async () => await CaptureAsync(CaptureMode.Rectangle),
-            CaptureShortcut(CaptureMode.Rectangle), Color.White);
-        capture.Tag = CaptureMode.Rectangle;
-        capture.DisplayStyle = ToolStripItemDisplayStyle.ImageAndText;
-        capture.ForeColor = Color.White;
-        capture.BackColor = BrandTheme.Accent;
-        capture.Size = new Size(CaptureWidth, 34);
-        var modes = new ToolStripDropDownButton
+        launchStrip = CreateToolbar(new Point(GripWidth, 4), new Size(ActionsWidth, 32));
+        launchStrip.AccessibleName = "截图方式与录屏";
+        foreach (var entry in Captures)
         {
-            Text = "其他截图方式", DisplayStyle = ToolStripItemDisplayStyle.Text, ShowDropDownArrow = true,
-            BackColor = BrandTheme.AccentPale, ForeColor = BrandTheme.AccentText,
-            AutoSize = false, Size = new Size(ModesWidth, 34), Padding = Padding.Empty, Margin = Padding.Empty,
-            AccessibleName = "其他截图方式", AutoToolTip = false, ToolTipText = "选择窗口、屏幕、手绘或固定大小等截图方式"
-        };
-        modes.DropDownOpening += (_, _) =>
-        {
-            ClearMenu(modes.DropDownItems);
-            foreach (var entry in Captures)
+            var mode = entry.Mode;
+            var color = mode switch
             {
-                var mode = entry.Mode;
-                modes.DropDownItems.Add(new ToolStripMenuItem(entry.Name, PanelIcons.Create(entry.Icon),
-                    async (_, _) => await CaptureAsync(mode)) { ShortcutKeyDisplayString = CaptureShortcut(mode) });
-            }
-        };
-        launchStrip.Items.Add(modes);
-        var scroll = AddButton(launchStrip, "长截图", "scroll", async () => await CaptureAsync(CaptureMode.Scrolling),
-            CaptureShortcut(CaptureMode.Scrolling), BrandTheme.AccentText);
-        scroll.Tag = CaptureMode.Scrolling;
-        scroll.DisplayStyle = ToolStripItemDisplayStyle.ImageAndText;
-        scroll.Size = new Size(ScrollWidth, 34);
-        var recordButton = AddButton(launchStrip, "录屏", "record", OpenRecorder, "", BrandTheme.Coral);
-        recordButton.DisplayStyle = ToolStripItemDisplayStyle.ImageAndText;
-        recordButton.Size = new Size(RecordWidth, 34);
-        recordButton.Tag = "recorder";
+                CaptureMode.Rectangle => Color.White,
+                CaptureMode.Scrolling => BrandTheme.AccentText,
+                _ => BrandTheme.Ink
+            };
+            var button = AddButton(launchStrip, entry.Name, entry.Icon, mode, color, async () => await CaptureAsync(mode));
+            if (mode == CaptureMode.Rectangle) button.BackColor = BrandTheme.Accent;
+        }
+        AddButton(launchStrip, "屏幕录像机", "record", "recorder", BrandTheme.Coral, OpenRecorder);
         ScaleItemsWithStrip(launchStrip);
         Controls.Add(launchStrip);
-        strip = CreateToolbar(new Point(UtilitiesLeft, 10), new Size(76, 32));
+        strip = CreateToolbar(new Point(UtilitiesLeft, 4), new Size(UtilitiesWidth, 32));
         output = CreateIconMenu("输出目标", "editor", "输出目标与捕捉选项");
         output.DropDownOpening += (_, _) => BuildOutputMenu();
         strip.Items.Add(output);
@@ -110,7 +91,7 @@ public sealed partial class CapturePanel : Form
         strip.Items.Add(options);
         ScaleItemsWithStrip(strip);
         Controls.Add(strip);
-        var minimize = new Button { Text = "−", AccessibleName = "收起为图标", Bounds = new Rectangle(PanelWidth - 30, 11, 24, 28),
+        var minimize = new Button { Text = "−", AccessibleName = "收起为图标", Bounds = new Rectangle(PanelWidth - 24, 6, 22, 28),
             FlatStyle = FlatStyle.Flat, BackColor = BrandTheme.Background, ForeColor = BrandTheme.Muted, Cursor = Cursors.Hand };
         minimize.FlatAppearance.BorderSize = 0;
         minimize.FlatAppearance.MouseOverBackColor = BrandTheme.AccentPale;
@@ -126,15 +107,32 @@ public sealed partial class CapturePanel : Form
         tray = new NotifyIcon { Icon = Icon, Text = BrandTheme.Name + " — 双击打开", Visible = true };
         tray.DoubleClick += (_, _) => ShowPanel();
         var trayMenu = new ContextMenuStrip { Renderer = BrandTheme.CreateToolStripRenderer() };
-        trayMenu.Opening += (_, _) =>
+        trayMenu.Opening += (_, e) =>
         {
-            ClearMenu(trayMenu.Items); trayMenu.Items.Add("显示捕捉工具栏", null, (_, _) => ShowPanel());
-            trayMenu.Items.Add(new ToolStripSeparator());
-            foreach (var entry in Captures) { var mode = entry.Mode; trayMenu.Items.Add(new ToolStripMenuItem(entry.Name, PanelIcons.Create(entry.Icon), async (_, _) => await CaptureAsync(mode)) { Tag = mode, ShortcutKeyDisplayString = CaptureShortcut(mode) }); }
-            trayMenu.Items.Add(new ToolStripSeparator());
-            foreach (var item in BuildOptionsItems()) trayMenu.Items.Add(item);
+            bool modesOnly = trayMenu.SourceControl == launchStrip;
+            ClearMenu(trayMenu.Items);
+            if (!modesOnly)
+            {
+                trayMenu.Items.Add("显示捕捉工具栏", null, (_, _) => ShowPanel());
+                trayMenu.Items.Add(new ToolStripSeparator());
+            }
+            foreach (var entry in Captures)
+            {
+                var mode = entry.Mode;
+                trayMenu.Items.Add(new ToolStripMenuItem(entry.Name, PanelIcons.Create(entry.Icon),
+                    async (_, _) => await CaptureAsync(mode)) { Tag = mode, ShortcutKeyDisplayString = CaptureShortcut(mode) });
+            }
+            if (!modesOnly)
+            {
+                trayMenu.Items.Add(new ToolStripSeparator());
+                foreach (var item in BuildOptionsItems()) trayMenu.Items.Add(item);
+            }
+            // The first Opening starts with an empty menu, so WinForms preselects cancellation.
+            e.Cancel = false;
         };
         tray.ContextMenuStrip = trayMenu;
+        launchStrip.ContextMenuStrip = trayMenu;
+        RefreshShortcutLabels();
         intervalTimer.Tick += async (_, _) => { if (!busy) { intervalCount++; await CaptureAsync(CaptureMode.FullScreen, true); } };
         Load += (_, _) => RegisterShortcuts();
         Shown += (_, _) => {
@@ -144,7 +142,7 @@ public sealed partial class CapturePanel : Form
         MouseDown += (_, e) =>
         {
             if (e.Button == MouseButtons.Right) { trayMenu.Show(this, e.Location); return; }
-            if (e.Button != MouseButtons.Left || (!collapsed && e.X >= Px(45))) return;
+            if (e.Button != MouseButtons.Left || (!collapsed && e.X >= Px(GripWidth))) return;
             // Use the event position: queued input may already have moved the global cursor.
             dragging = true; dragMoved = false; dragOrigin = PointToScreen(e.Location); dragPosition = Location; Capture = true;
         };
@@ -257,16 +255,23 @@ public sealed partial class CapturePanel : Form
     }
     protected override void OnPaint(PaintEventArgs e)
     {
-        int Unit(int value) => (int)Math.Round(value * ClientSize.Height / (collapsed ? 48d : 50d));
+        int Unit(int value) => (int)Math.Round(value * ClientSize.Height / (collapsed ? 48d : PanelHeight));
         e.Graphics.Clear(BrandTheme.Background);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         using var line = new Pen(BrandTheme.Border);
         using var frame = BrandTheme.Rounded(new Rectangle(0, 0, Width - 1, Height - 1), Unit(collapsed ? 12 : 5));
         e.Graphics.DrawPath(line, frame);
-        if (collapsed) { e.Graphics.DrawImage(brandMark, new Rectangle(Unit(8), Unit(8), Unit(32), Unit(32))); return; }
-        e.Graphics.DrawImage(brandMark, new Rectangle(Unit(9), Unit(11), Unit(28), Unit(28)));
+        int markSize = Math.Max(1, Unit(collapsed ? 32 : 24));
+        if (brandMark.Width != markSize)
+        {
+            var old = brandMark;
+            brandMark = BrandTheme.CreateMark(markSize);
+            old.Dispose();
+        }
+        e.Graphics.DrawImageUnscaled(brandMark, Unit(collapsed ? 8 : 6), Unit(8));
+        if (collapsed) return;
         int divider = strip.Left - Unit(4);
-        e.Graphics.DrawLine(line, divider, Unit(14), divider, Unit(36));
+        e.Graphics.DrawLine(line, divider, Unit(10), divider, Unit(30));
     }
     private static ToolStrip CreateToolbar(Point location, Size size) => new()
     {
@@ -284,13 +289,22 @@ public sealed partial class CapturePanel : Form
         void ResizeItems(object? sender, EventArgs args)
         {
             if (toolbar.Width <= 0 || toolbar.IsDisposed || toolbar.Disposing) return;
-            int Scale(int px) => Math.Max(1, (int)Math.Round((double)px * toolbar.Width / originalWidth));
+            int Scale(int px) => (int)Math.Round((double)px * toolbar.Width / originalWidth);
             toolbar.SuspendLayout();
             try
             {
-                toolbar.ImageScalingSize = new Size(Scale(20), Scale(20));
+                int iconSize = Math.Max(1, Scale(20)), x = 0;
+                toolbar.ImageScalingSize = new Size(iconSize, iconSize);
                 foreach (var (item, size) in items)
-                    item.Size = new Size(Scale(size.Width), Scale(size.Height));
+                {
+                    // Round edges cumulatively so the last button still fits at fractional DPI.
+                    item.Size = new Size(Scale(x + size.Width) - Scale(x), Scale(size.Height));
+                    x += size.Width;
+                    if (item.Image?.Width == iconSize) continue;
+                    var old = item.Image;
+                    item.Image = PanelIcons.Create(item.Name!, iconSize, item.ForeColor);
+                    old?.Dispose();
+                }
             }
             finally { toolbar.ResumeLayout(true); }
         }
@@ -299,14 +313,19 @@ public sealed partial class CapturePanel : Form
     }
     private static ToolStripDropDownButton CreateIconMenu(string label, string icon, string hint) => new()
     {
-        Image = PanelIcons.Create(icon, 20), Text = label, DisplayStyle = ToolStripItemDisplayStyle.Image,
+        Name = icon, Image = PanelIcons.Create(icon, 20), Text = label, DisplayStyle = ToolStripItemDisplayStyle.Image,
         ToolTipText = hint, AccessibleName = label, AutoToolTip = false, AutoSize = false,
-        Size = new Size(36, 30), Padding = Padding.Empty, Margin = Padding.Empty, ForeColor = BrandTheme.Ink
+        Size = new Size(MenuWidth, 30), Padding = Padding.Empty, Margin = Padding.Empty, ForeColor = BrandTheme.Ink
     };
     private static bool AnyDropDownOpen(ToolStrip toolbar) => toolbar.Items.OfType<ToolStripDropDownItem>().Any(item => item.DropDown.Visible);
-    private static ToolStripButton AddButton(ToolStrip toolbar, string label, string icon, Action action, string shortcut = "", Color? color = null)
+    private static ToolStripButton AddButton(ToolStrip toolbar, string label, string icon, object tag, Color color, Action action)
     {
-        var button = new ToolStripButton { Image = PanelIcons.Create(icon, 20, color), Text = label, DisplayStyle = ToolStripItemDisplayStyle.Image, AutoSize = false, Size = new Size(30, 30), Padding = Padding.Empty, Margin = Padding.Empty, ForeColor = BrandTheme.Ink, ToolTipText = label + (shortcut.Length > 0 ? " (" + shortcut + ")" : ""), AccessibleName = label, AutoToolTip = false };
+        var button = new ToolStripButton
+        {
+            Name = icon, Tag = tag, Text = label, AccessibleName = label, ToolTipText = label, AutoToolTip = false,
+            Image = PanelIcons.Create(icon, 20, color), ForeColor = color, DisplayStyle = ToolStripItemDisplayStyle.Image,
+            AutoSize = false, Size = new Size(ActionWidth, 30), Padding = Padding.Empty, Margin = Padding.Empty
+        };
         button.Click += (_, _) => action(); toolbar.Items.Add(button); return button;
     }
     private string CaptureShortcut(CaptureMode mode)
