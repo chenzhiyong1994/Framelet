@@ -85,6 +85,18 @@ internal static class BrandTheme
         public FrameletRenderer() : base(new FrameletColors()) { RoundedEdges = false; }
         protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
         {
+            if (e.Item is ToolStripDropDownButton button && button.ForeColor == AccentText && e.Direction == ArrowDirection.Down)
+            {
+                float scale = button.Height / 34f;
+                float x = button.Width - 11 * scale, y = button.Height / 2f;
+                var state = e.Graphics.Save();
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using var pen = new Pen(AccentText, 1.6f * scale) { LineJoin = LineJoin.Round };
+                e.Graphics.DrawLines(pen, new PointF[] { new(x - 4 * scale, y - 2 * scale), new(x, y + 2 * scale),
+                    new(x + 4 * scale, y - 2 * scale) });
+                e.Graphics.Restore(state);
+                return;
+            }
             e.ArrowColor = Ink;
             base.OnRenderArrow(e);
         }
@@ -102,10 +114,16 @@ internal static class BrandTheme
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             using var path = Rounded(new Rectangle(1, 2, Math.Max(4, e.Item.Width - 3), Math.Max(4, e.Item.Height - 5)), 7);
             using var fill = new SolidBrush(color); e.Graphics.FillPath(fill, path);
+            if (e.Item.Selected && e.Item.BackColor == AccentPale)
+            {
+                using var border = new Pen(AccentText);
+                e.Graphics.DrawPath(border, path);
+            }
         }
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
         {
-            e.TextColor = !e.Item.Enabled ? Muted : e.Item.ForeColor == Color.White ? Color.White : Ink;
+            e.TextColor = !e.Item.Enabled ? Muted : e.Item.ForeColor == Color.White || e.Item.ForeColor == AccentText
+                ? e.Item.ForeColor : Ink;
             base.OnRenderItemText(e);
         }
     }

@@ -14,6 +14,7 @@ internal static class AppSelfTests
         {
             results.AddRange(EditorSelfTests.Run(Path.Combine(output, "editor")));
             if (results.Any(result => result.StartsWith("FAIL", StringComparison.Ordinal))) throw new InvalidOperationException("Editor behavior checks failed; see individual results above.");
+            ToolbarChecks(results);
             SettingsRoundTrip(output, results);
             PanelDockingChecks(results);
             QuickActionChecks(results);
@@ -109,6 +110,34 @@ internal static class AppSelfTests
         string text = Task.Run(() => LocalOcr.ReadAsync(image, CancellationToken.None)).GetAwaiter().GetResult();
         Assert(text.Replace(" ", "").Contains("5128"), "local recognition did not read the sample number: " + text);
         results.Add("PASS OCR: Windows recognized the synthetic test number offline");
+    }
+
+    private static void ToolbarChecks(List<string> results)
+    {
+        using var panel = new CapturePanel(new AppSettings { EnableHotkeys = false, TopMost = false });
+        var strips = panel.Controls.OfType<ToolStrip>().OrderBy(s => s.Left).ToArray();
+        var menu = strips[0].Items.OfType<ToolStripDropDownButton>().Single();
+        Assert(menu.Available && menu.DisplayStyle.HasFlag(ToolStripItemDisplayStyle.Text) &&
+            menu.Text == "其他截图方式" && menu.ShowDropDownArrow && menu.AccessibleName == menu.Text,
+            "capture modes need a permanent label and dropdown arrow");
+        var originalWidth = menu.Width;
+        panel.AutoScaleMode = AutoScaleMode.None;
+        foreach (int percent in new[] { 100, 200 })
+        {
+            if (percent == 200) panel.Scale(new SizeF(2, 2));
+            foreach (var strip in strips)
+            {
+                strip.PerformLayout();
+                Assert(panel.ClientRectangle.Contains(strip.Bounds), "toolbar must fit the floating panel");
+                foreach (ToolStripItem item in strip.Items)
+                    Assert(item.Placement == ToolStripItemPlacement.Main && strip.ClientRectangle.Contains(item.Bounds),
+                        $"{item.Text} must stay on the floating toolbar at {percent}%");
+            }
+            Assert(strips[0].Right <= strips[1].Left && strips[1].Right <= panel.Controls.OfType<Button>().Single().Left,
+                "capture modes must not overlap the utilities or collapse button");
+            Assert(menu.Width >= originalWidth * percent / 100 - 1, "capture modes scale with the floating toolbar");
+        }
+        results.Add("PASS Floating toolbar: visible capture modes label, arrow and scaled button layout");
     }
 
     private static void PanelDockingChecks(List<string> results)
