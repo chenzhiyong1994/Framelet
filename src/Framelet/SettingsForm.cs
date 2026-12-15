@@ -15,10 +15,12 @@ internal sealed class SettingsForm : Form
     private readonly Dictionary<int, Keys> custom;
     private readonly ComboBox theme = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 180 };
     private Image? brandMark;
+    internal string[] ToolbarItems { get; private set; }
 
     public SettingsForm(AppSettings settings, IReadOnlyList<string> conflicts)
     {
         this.settings = settings;
+        ToolbarItems = ToolbarLayout.Normalize(settings.ToolbarItems);
         custom = new Dictionary<int, Keys>(settings.ShortcutOverrides);
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -138,7 +140,16 @@ internal sealed class SettingsForm : Form
         theme.SelectedIndex = settings.Theme switch { "dark" => 1, "system" => 2, _ => 0 };
         panelPage.Controls.Add(theme);
         Label(panelPage, "下次启动生效", 352, 236);
-        Add(panelPage, "拖动左侧图标可贴边收起，悬停或点击展开。\n关闭跟随选项后，工具栏会留在上次使用的屏幕上。", 290);
+        var toolbarButton = new Button { Text = "自定义工具栏…", Bounds = new Rectangle(22, 282, 154, 38) };
+        BrandTheme.StyleButton(toolbarButton);
+        toolbarButton.Click += (_, _) =>
+        {
+            using var dialog = new ToolbarCustomizeForm(ToolbarItems);
+            if (dialog.ShowDialog(this) == DialogResult.OK) ToolbarItems = dialog.Pinned;
+        };
+        panelPage.Controls.Add(toolbarButton);
+        Label(panelPage, "选择常用图标，调整排列顺序", 192, 291);
+        Add(panelPage, "拖动品牌图标可贴边收起。拖动操作图标可排序，拖到「…」可收起该项。", 342);
         review.Checked = settings.ReviewSelection; follow.Checked = settings.FollowPointer; remember.Checked = settings.RememberCaptures;
         var cancel = new Button { Text = "取消", DialogResult = DialogResult.Cancel, Bounds = new Rectangle(568, 514, 112, 38) };
         var save = new Button { Text = "保存设置", Bounds = new Rectangle(692, 514, 128, 38) };

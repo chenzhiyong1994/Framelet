@@ -9,7 +9,8 @@ public sealed partial class CapturePanel : Form
     private readonly NotifyIcon tray;
     private readonly System.Windows.Forms.Timer intervalTimer = new();
     private readonly ToolStrip strip;
-    private readonly ToolStrip launchStrip;
+    private readonly ActionToolStrip launchStrip;
+    private readonly Button minimize;
     private Bitmap brandMark = BrandTheme.CreateMark(24);
     private readonly ToolStripDropDownButton output;
     private EditorForm? editor;
@@ -33,9 +34,9 @@ public sealed partial class CapturePanel : Form
     private int Px(int value) => (int)Math.Round(value * DeviceDpi / 96d);
     private const int PanelHeight = 40, GripWidth = 36, ActionWidth = 28, MenuWidth = 32;
     private const int UtilitiesWidth = MenuWidth * 2 + 2;
-    private static int ActionsWidth => (Captures.Length + 1) * ActionWidth + 2;
-    private static int UtilitiesLeft => GripWidth + ActionsWidth + 6;
-    private static int PanelWidth => UtilitiesLeft + UtilitiesWidth + 24;
+    private int ActionsWidth => (settings.ToolbarItems.Length + 1) * ActionWidth + 2;
+    private int UtilitiesLeft => GripWidth + ActionsWidth + 6;
+    private int PanelWidth => UtilitiesLeft + UtilitiesWidth + 24;
     private Size ExpandedSize => new(Px(PanelWidth), Px(PanelHeight));
     public static readonly (CaptureMode Mode, string Name, string Icon, string Shortcut, uint Modifiers)[] Captures =
     [
@@ -55,6 +56,7 @@ public sealed partial class CapturePanel : Form
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
         this.settings = settings;
+        settings.ToolbarItems = ToolbarLayout.Normalize(settings.ToolbarItems);
         BrandTheme.Apply(this);
         Text = BrandTheme.Name;
         FormBorderStyle = FormBorderStyle.None;
@@ -65,33 +67,25 @@ public sealed partial class CapturePanel : Form
         DoubleBuffered = true;
         Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? SystemIcons.Application;
         AccessibleName = "一框截图与录屏工具栏";
-        launchStrip = CreateToolbar(new Point(GripWidth, 4), new Size(ActionsWidth, 32));
+        launchStrip = new ActionToolStrip();
+        ConfigureToolbar(launchStrip, new Point(GripWidth, 4), new Size(ActionsWidth, 32));
         launchStrip.AccessibleName = "截图方式与录屏";
-        foreach (var entry in Captures)
-        {
-            var mode = entry.Mode;
-            var color = mode switch
-            {
-                CaptureMode.Rectangle => Color.White,
-                CaptureMode.Scrolling => BrandTheme.AccentText,
-                _ => BrandTheme.Ink
-            };
-            var button = AddButton(launchStrip, entry.Name, entry.Icon, mode, color, async () => await CaptureAsync(mode));
-            if (mode == CaptureMode.Rectangle) button.BackColor = BrandTheme.Accent;
-        }
-        AddButton(launchStrip, "屏幕录像机", "record", "recorder", BrandTheme.Coral, OpenRecorder);
-        ScaleItemsWithStrip(launchStrip);
+        PopulateActions();
+        launchStrip.Dropped += (source, slot) =>
+            ApplyToolbar(ToolbarLayout.Move(settings.ToolbarItems, source, slot));
+        ScaleItemsWithStrip(launchStrip, ActionWidth);
         Controls.Add(launchStrip);
-        strip = CreateToolbar(new Point(UtilitiesLeft, 4), new Size(UtilitiesWidth, 32));
+        strip = new ToolStrip();
+        ConfigureToolbar(strip, new Point(UtilitiesLeft, 4), new Size(UtilitiesWidth, 32));
         output = CreateIconMenu("输出目标", "editor", "输出目标与捕捉选项");
         output.DropDownOpening += (_, _) => BuildOutputMenu();
         strip.Items.Add(output);
         var options = CreateIconMenu("设置和辅助工具", "settings", "更多操作与设置");
         options.DropDownOpening += (_, _) => { ClearMenu(options.DropDownItems); foreach (var item in BuildOptionsItems()) options.DropDownItems.Add(item); };
         strip.Items.Add(options);
-        ScaleItemsWithStrip(strip);
+        ScaleItemsWithStrip(strip, MenuWidth);
         Controls.Add(strip);
-        var minimize = new Button { Text = "−", AccessibleName = "收起为图标", Bounds = new Rectangle(PanelWidth - 24, 6, 22, 28),
+        minimize = new Button { Text = "−", AccessibleName = "收起为图标", Bounds = new Rectangle(PanelWidth - 24, 6, 22, 28),
             FlatStyle = FlatStyle.Flat, BackColor = BrandTheme.Background, ForeColor = BrandTheme.Muted, Cursor = Cursors.Hand };
         minimize.FlatAppearance.BorderSize = 0;
         minimize.FlatAppearance.MouseOverBackColor = BrandTheme.AccentPale;
@@ -114,6 +108,16 @@ public sealed partial class CapturePanel : Form
             if (!modesOnly)
             {
                 trayMenu.Items.Add("显示捕捉工具栏", null, (_, _) => ShowPanel());
+                trayMenu.Items.Add(new ToolStripSeparator());
+            }
+            else
+            {
+                var hit = launchStrip.GetItemAt(launchStrip.PointToClient(Cursor.Position));
+                int index = hit is ToolStripButton ? launchStrip.Items.IndexOf(hit) : -1;
+                if (index >= 0)
+                    trayMenu.Items.Add($"将「{hit!.AccessibleName}」收进更多", null, (_, _) =>
+                        ApplyToolbar(ToolbarLayout.Move(settings.ToolbarItems, index, -1)));
+                trayMenu.Items.Add(CustomizeItem());
                 trayMenu.Items.Add(new ToolStripSeparator());
             }
             foreach (var entry in Captures)
@@ -193,7 +197,7 @@ public sealed partial class CapturePanel : Form
     }
     private void CollapsePanel()
     {
-        if (collapsed || dragging || busy || WindowState != FormWindowState.Normal) return;
+        if (collapsed || dragging || launchStrip.GestureActive || busy || WindowState != FormWindowState.Normal) return;
         expandedLocation = Location;
         var area = Screen.FromRectangle(Bounds).WorkingArea;
         collapsed = true;
@@ -222,7 +226,7 @@ public sealed partial class CapturePanel : Form
     }
     private void UpdateDockState()
     {
-        if (!Visible || !Enabled || WindowState != FormWindowState.Normal || dragging || busy || IsDisposed) { idleSince = hoverSince = null; return; }
+        if (!Visible || !Enabled || WindowState != FormWindowState.Normal || dragging || launchStrip.GestureActive || busy || IsDisposed) { idleSince = hoverSince = null; return; }
         bool inside = Bounds.Contains(Cursor.Position);
         long now = Environment.TickCount64;
         if (collapsed)
@@ -246,6 +250,7 @@ public sealed partial class CapturePanel : Form
         if (m.Msg == 0x7E && !IsDisposed && IsHandleCreated) BeginInvoke(RestoreToMonitor);
         if (m.Msg == 0x312)
         {
+            if (!Enabled || launchStrip.GestureActive) return;
             int id = m.WParam.ToInt32();
             if (id >= 100 && id < 108) { _ = CaptureAsync(Captures[id - 100].Mode); return; }
             if (id == 200) { ShowPanel(); return; }
@@ -253,9 +258,14 @@ public sealed partial class CapturePanel : Form
         }
         base.WndProc(ref m);
     }
+    // Live edits and painting must use the same scale as the controls already
+    // on screen, including while the panel is collapsed.
+    private int Unit(int value) => ClientSize.Height > 0 && WindowState == FormWindowState.Normal
+        ? (int)Math.Round(value * ClientSize.Height / (collapsed ? 48d : PanelHeight))
+        : Px(value);
+
     protected override void OnPaint(PaintEventArgs e)
     {
-        int Unit(int value) => (int)Math.Round(value * ClientSize.Height / (collapsed ? 48d : PanelHeight));
         e.Graphics.Clear(BrandTheme.Background);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         using var line = new Pen(BrandTheme.Border);
@@ -273,43 +283,50 @@ public sealed partial class CapturePanel : Form
         int divider = strip.Left - Unit(4);
         e.Graphics.DrawLine(line, divider, Unit(10), divider, Unit(30));
     }
-    private static ToolStrip CreateToolbar(Point location, Size size) => new()
+    private static void ConfigureToolbar(ToolStrip toolbar, Point location, Size size)
     {
-        Dock = DockStyle.None, Location = location, AutoSize = false, Size = size,
-        GripStyle = ToolStripGripStyle.Hidden, CanOverflow = false, ImageScalingSize = new Size(20, 20),
-        Padding = Padding.Empty, Margin = Padding.Empty, BackColor = BrandTheme.Background,
-        Renderer = BrandTheme.CreateToolStripRenderer(), ShowItemToolTips = true
-    };
-    // Fixed-size ToolStripItems are not child controls. Recompute from their original
-    // dimensions so scaling between displays cannot compound rounding errors.
-    private static void ScaleItemsWithStrip(ToolStrip toolbar)
+        toolbar.Dock = DockStyle.None;
+        toolbar.Location = location;
+        toolbar.AutoSize = false;
+        toolbar.Size = size;
+        toolbar.GripStyle = ToolStripGripStyle.Hidden;
+        toolbar.CanOverflow = false;
+        toolbar.ImageScalingSize = new Size(20, 20);
+        toolbar.Padding = toolbar.Margin = Padding.Empty;
+        toolbar.BackColor = BrandTheme.Background;
+        toolbar.Renderer = BrandTheme.CreateToolStripRenderer();
+        toolbar.ShowItemToolTips = true;
+    }
+
+    private static void ScaleItemsWithStrip(ToolStrip toolbar, int width)
     {
-        int originalWidth = toolbar.Width;
-        var items = toolbar.Items.Cast<ToolStripItem>().Select(item => (item, item.Size)).ToArray();
-        void ResizeItems(object? sender, EventArgs args)
-        {
-            if (toolbar.Width <= 0 || toolbar.IsDisposed || toolbar.Disposing) return;
-            int Scale(int px) => (int)Math.Round((double)px * toolbar.Width / originalWidth);
-            toolbar.SuspendLayout();
-            try
-            {
-                int iconSize = Math.Max(1, Scale(20)), x = 0;
-                toolbar.ImageScalingSize = new Size(iconSize, iconSize);
-                foreach (var (item, size) in items)
-                {
-                    // Round edges cumulatively so the last button still fits at fractional DPI.
-                    item.Size = new Size(Scale(x + size.Width) - Scale(x), Scale(size.Height));
-                    x += size.Width;
-                    if (item.Image?.Width == iconSize) continue;
-                    var old = item.Image;
-                    item.Image = PanelIcons.Create(item.Name!, iconSize, item.ForeColor);
-                    old?.Dispose();
-                }
-            }
-            finally { toolbar.ResumeLayout(true); }
-        }
+        void ResizeItems(object? sender, EventArgs args) => ResizeButtons(toolbar, width);
         toolbar.SizeChanged += ResizeItems;
         toolbar.DpiChangedAfterParent += ResizeItems;
+    }
+
+    private static void ResizeButtons(ToolStrip toolbar, int width)
+    {
+        if (toolbar.Width <= 0 || toolbar.IsDisposed || toolbar.Disposing) return;
+        int originalWidth = toolbar.Items.Count * width + 2;
+        int Scale(int px) => (int)Math.Round((double)px * toolbar.Width / originalWidth);
+        toolbar.SuspendLayout();
+        try
+        {
+            int iconSize = Math.Max(1, Scale(20)), x = 0;
+            toolbar.ImageScalingSize = new Size(iconSize, iconSize);
+            foreach (ToolStripItem item in toolbar.Items)
+            {
+                // Round edges cumulatively so the last button still fits at fractional DPI.
+                item.Size = new Size(Scale(x + width) - Scale(x), Scale(30));
+                x += width;
+                if (item.Image?.Width == iconSize) continue;
+                var old = item.Image;
+                item.Image = PanelIcons.Create(item.Name!, iconSize, item.ForeColor);
+                old?.Dispose();
+            }
+        }
+        finally { toolbar.ResumeLayout(true); }
     }
     private static ToolStripDropDownButton CreateIconMenu(string label, string icon, string hint) => new()
     {
@@ -336,15 +353,20 @@ public sealed partial class CapturePanel : Form
         return conflicts.Contains(Captures[index].Name) ? "已占用" :
             CaptureKeys.Label(CaptureKeys.Resolve(index, settings.AlternateHotkeys, settings.ShortcutOverrides));
     }
+    private string RecorderShortcut() => !settings.EnableHotkeys ? string.Empty :
+        conflicts.Contains(CaptureKeys.Name(9)) ? "已占用" :
+        CaptureKeys.Label(CaptureKeys.Resolve(9, settings.AlternateHotkeys, settings.ShortcutOverrides));
+
     private void RefreshShortcutLabels()
     {
         Invalidate();
-        foreach (var button in strip.Items.OfType<ToolStripButton>().Concat(launchStrip.Items.OfType<ToolStripButton>()))
+        BuildMoreMenu((ToolStripDropDownButton)launchStrip.Items["more"]!);
+        foreach (var button in launchStrip.Items.OfType<ToolStripButton>())
         {
             if (button.Tag is string command && command == "recorder")
             {
-                string key = conflicts.Contains(CaptureKeys.Name(9)) ? "已占用" : CaptureKeys.Label(CaptureKeys.Resolve(9, settings.AlternateHotkeys, settings.ShortcutOverrides));
-                button.ToolTipText = "屏幕录像机" + (settings.EnableHotkeys && key != "" ? $" ({key})" : "");
+                string key = RecorderShortcut();
+                button.ToolTipText = "屏幕录像机" + (key != "" ? $" ({key})" : "");
                 continue;
             }
             if (button.Tag is not CaptureMode mode) continue;
@@ -357,6 +379,8 @@ public sealed partial class CapturePanel : Form
     }
     private IEnumerable<ToolStripItem> BuildOptionsItems()
     {
+        yield return CustomizeItem();
+        yield return new ToolStripSeparator();
         if (settings.RememberCaptures) yield return HistoryMenu();
         if (pins.Count > 0)
             yield return new ToolStripMenuItem($"关闭全部贴图 ({pins.Count})", null, (_, _) => { foreach (var pin in pins.ToArray()) pin.Close(); });
@@ -537,6 +561,7 @@ public sealed partial class CapturePanel : Form
             if (dialog.ShowDialog() != DialogResult.OK) return;
             TopMost = settings.TopMost;
             if (!settings.RememberCaptures) history.Dispose();
+            ApplyToolbar(dialog.ToolbarItems, save: false);
             Persist();
         }
         finally

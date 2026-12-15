@@ -68,6 +68,9 @@ internal static class PanelIcons
                 g.DrawLines(p,[new(3,19),new(3,4),new(10,4),new(13,7),new(21,7),new(21,10)]);g.DrawPolygon(p,[new(3,19),new(6,10),new(23,10),new(20,19)]);break;
             case "clipboard":
                 g.DrawRectangle(p,5,4,14,18);g.DrawRectangle(p,9,2,6,5);g.DrawLine(p,9,12,15,12);g.DrawLine(p,9,16,15,16);break;
+            case "more":
+                foreach (int x in new[] { 5, 12, 19 }) g.FillEllipse(fill, x - 2, 10, 4, 4);
+                break;
             case "settings":
                 g.DrawLine(p,4,6,20,6);g.DrawLine(p,4,12,20,12);g.DrawLine(p,4,18,20,18);g.FillEllipse(fill,7,3,6,6);g.FillEllipse(fill,14,9,6,6);g.FillEllipse(fill,5,15,6,6);break;
             case "ruler":

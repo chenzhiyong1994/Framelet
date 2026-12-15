@@ -24,6 +24,7 @@ public sealed class AppSettings
     public int PanelX { get; set; } = -1;
     public int PanelY { get; set; } = -1;
     public string PanelDockEdge { get; set; } = "None";
+    public string[] ToolbarItems { get; set; } = ToolbarLayout.DefaultIds;
     public string OutputFolder { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Framelet");
     public string OutputFormat { get; set; } = "png";
     public OutputTarget Output { get; set; }
@@ -36,6 +37,7 @@ public sealed class AppSettings
             if (!File.Exists(ProfilePath)) return new() { Output = OutputTarget.Clipboard };
             var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(ProfilePath)) ?? new();
             settings.ShortcutOverrides ??= [];
+            settings.ToolbarItems = ToolbarLayout.Normalize(settings.ToolbarItems);
             if (settings.Theme is not ("dark" or "light" or "system")) settings.Theme = "light";
             settings.DelaySeconds = Math.Clamp(settings.DelaySeconds, 0, 30);
             settings.FixedWidth = Math.Clamp(settings.FixedWidth, 1, 20000);

@@ -51,12 +51,21 @@ internal static class AppSelfTests
             var settings = new AppSettings { OutputFolder = Path.Combine(output, "自动保存"), IncludeCursor = true, FixedWidth = 1280, FixedHeight = 720, Output = OutputTarget.EditorAndClipboard, AlternateHotkeys = true, PanelX = -1920, PanelY = 250, PanelDockEdge = "Left" };
             settings.RememberCaptures = true;
             settings.ShortcutOverrides[5] = Keys.Control | Keys.B;
+            settings.ToolbarItems = ["Scrolling", "recorder", "Rectangle"];
             settings.Save(); var loaded = AppSettings.Load();
             Assert(loaded.OutputFolder == settings.OutputFolder && loaded.IncludeCursor && loaded.FixedWidth == 1280 && loaded.FixedHeight == 720 && loaded.Output == OutputTarget.EditorAndClipboard && loaded.AlternateHotkeys, "settings round-trip");
             Assert(loaded.RememberCaptures && loaded.ShortcutOverrides[5] == (Keys.Control | Keys.B), "shortcut and history settings round-trip");
             Assert(loaded.PanelX == -1920 && loaded.PanelY == 250 && loaded.PanelDockEdge == "Left", "docked panel position persists");
+            Assert(loaded.ToolbarItems.SequenceEqual(settings.ToolbarItems), "custom icon order persists");
+            settings.ToolbarItems = [];
+            settings.Save();
+            Assert(AppSettings.Load().ToolbarItems.Length == 0, "all icons can stay in More after restart");
+            settings.ToolbarItems = ["Scrolling", "unknown", "Scrolling", "Rectangle"];
+            settings.Save();
+            Assert(AppSettings.Load().ToolbarItems.SequenceEqual(["Scrolling", "Rectangle"]), "ignore duplicate and unknown actions");
             File.WriteAllText(AppSettings.ProfilePath, "{\"FixedWidth\":-50,\"DelaySeconds\":10000,\"OutputFormat\":\"invalid\",\"Output\":999}");
             loaded = AppSettings.Load(); Assert(loaded.FixedWidth == 1 && loaded.DelaySeconds == 30 && loaded.OutputFormat == "png" && loaded.Output == OutputTarget.Editor, "settings validation");
+            Assert(loaded.ToolbarItems.SequenceEqual(ToolbarLayout.DefaultIds), "old profiles use the compact toolbar");
             File.WriteAllText(AppSettings.ProfilePath, "{ malformed"); loaded = AppSettings.Load();
             Assert(loaded.FixedWidth == 640 && AppSettings.LoadWarning != null && File.ReadAllText(AppSettings.ProfilePath) == "{ malformed", "corrupt profile preservation");
             results.Add("PASS Settings: Unicode path, durable round-trip, invalid value bounds, corrupt input preservation");
@@ -114,7 +123,37 @@ internal static class AppSelfTests
 
     private static void ToolbarChecks(List<string> results)
     {
-        using var panel = new CapturePanel(new AppSettings { EnableHotkeys = false, TopMost = false });
+        string[] defaults = ["Rectangle", "ActiveWindow", "FullScreen", "Scrolling", "recorder"];
+        Assert(ToolbarLayout.DefaultIds.SequenceEqual(defaults) && ToolbarLayout.Normalize(["unknown"]).SequenceEqual(defaults),
+            "compact defaults and unknown layout recovery");
+        var bounds = Enumerable.Range(0, 3).Select(i => new Rectangle(i * 28, 0, 28, 30)).ToArray();
+        int? DropAt(int x, int source) => ToolbarLayout.DropSlot(new Point(x, 15), new Rectangle(0, 0, 112, 30),
+            new Rectangle(84, 0, 28, 30), bounds, source);
+        Assert(DropAt(42, 0) == 2 && DropAt(42, 2) == 1 && DropAt(98, 1) == -1 && DropAt(-1, 0) == null,
+            "dropping at the centre of a neighbour, on More or outside the row");
+        var moved = ToolbarLayout.Move(defaults, 3, 0);
+        Assert(moved.SequenceEqual(["Scrolling", "Rectangle", "ActiveWindow", "FullScreen", "recorder"]) &&
+            ToolbarLayout.Move(moved, 0, 4).SequenceEqual(defaults), "drag left and right using insertion gaps");
+        var unpinned = ToolbarLayout.Move(moved, 2, -1);
+        Assert(unpinned.SequenceEqual(["Scrolling", "Rectangle", "FullScreen", "recorder"]), "drop onto More");
+        string[] all = ToolbarLayout.Actions.Select(a => a.Id).ToArray();
+        foreach (string[] pinned in new[] { defaults, unpinned, Array.Empty<string>(), all })
+        {
+            using var sample = new CapturePanel(new AppSettings { EnableHotkeys = false, TopMost = false, ToolbarItems = pinned });
+            var row = sample.Controls.OfType<ActionToolStrip>().Single();
+            var visible = row.Items.OfType<ToolStripButton>().Select(b => b.Tag!.ToString()).ToArray();
+            Assert(visible.SequenceEqual(pinned), "pinned actions keep the requested order");
+            var more = row.Items.OfType<ToolStripDropDownButton>().Single();
+            Assert(more == row.Items[^1] && more.Available && more.Image != null && more.AccessibleName!.Contains("更多") &&
+                more.DropDownItems[^1].Text!.Contains("自定义工具栏"), "More and customization always remain accessible");
+            var hidden = more.DropDownItems.OfType<ToolStripMenuItem>().Where(item => item.Tag != null).ToArray();
+            Assert(hidden.Select(item => item.Tag!.ToString()).SequenceEqual(all.Except(pinned)) &&
+                hidden.All(item => item.Enabled && item.Image != null && string.IsNullOrEmpty(item.ShortcutKeyDisplayString)),
+                "More shows each unpinned action once, without disabled shortcuts");
+        }
+        results.Add("PASS Floating toolbar: compact defaults, drag order, unpin, More menu and empty/full layouts");
+
+        using var panel = new CapturePanel(new AppSettings { EnableHotkeys = false, TopMost = false, ToolbarItems = all });
         var strips = panel.Controls.OfType<ToolStrip>().OrderBy(s => s.Left).ToArray();
         var actions = strips[0].Items.OfType<ToolStripButton>().ToArray();
         foreach (var entry in CapturePanel.Captures)
@@ -143,6 +182,15 @@ internal static class AppSelfTests
                 "capture modes must not overlap the utilities or collapse button");
             Assert(actions.All(item => item.Width >= originalWidth * percent / 100 - 1),
                 "all capture buttons scale with the floating toolbar");
+        }
+        foreach (string[] pinned in new[] { Array.Empty<string>(), defaults, all })
+        {
+            panel.ApplyToolbar(pinned, save: false);
+            var collapse = panel.Controls.OfType<Button>().Single();
+            Assert(strips[0].Items.Count == pinned.Length + 1 && strips[0].Right <= strips[1].Left &&
+                strips[1].Right <= collapse.Left && panel.ClientRectangle.Contains(collapse.Bounds) &&
+                strips[0].Items.Cast<ToolStripItem>().All(i => i.Width >= originalWidth * 2 - 1 && strips[0].ClientRectangle.Contains(i.Bounds)),
+                "changing a scaled toolbar retains target sizes and leaves room for utilities");
         }
         results.Add("PASS Floating toolbar: direct icons for all capture modes, accessible names, tooltips and scaled layout");
     }
